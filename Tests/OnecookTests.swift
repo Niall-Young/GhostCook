@@ -167,14 +167,17 @@ final class OnecookTests: XCTestCase {
         repair: aily-cli auth repair --as 7095756091555840003 --env online
         Aily runtime build: version=0.1.44 aggregate=abc ref=abc
         """
+        let expiredError = AilyService.parseStartupFailure(stdout: "", stderr: expiredStderr, exitCode: 1)
         XCTAssertEqual(
-            AilyService.parseStartupFailure(stdout: "", stderr: expiredStderr, exitCode: 1),
+            expiredError,
             .authenticationRequired(
                 detail: "authentication required: Saved login is invalid or no longer accepted. Sign in again to continue (env=online).",
                 repairArguments: ["auth", "repair", "--as", "7095756091555840003", "--env", "online"],
                 logPath: "/tmp/aily-cli.log"
             )
         )
+        XCTAssertFalse(expiredError.localizedMessage(english: false).contains("authentication required"))
+        XCTAssertFalse(expiredError.localizedMessage(english: true).contains("authentication required"))
 
         let expiredWithoutRepairLine = "authentication required: Saved login is invalid or no longer accepted."
         XCTAssertEqual(

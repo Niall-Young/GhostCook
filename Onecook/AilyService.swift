@@ -11,12 +11,10 @@ enum AilyError: LocalizedError, Equatable {
             return english
                 ? "Feishu aily CLI (~/.aily-cli/bin/aily-cli) is not installed."
                 : "未安装飞书 aily CLI（~/.aily-cli/bin/aily-cli）。"
-        case let .authenticationRequired(detail, _, _):
-            let base = english
-                ? "Your Feishu aily login has expired or is missing. Sign in again in your browser to start the service."
-                : "飞书 aily 登录态已失效或尚未登录。点击下方按钮将在浏览器打开飞书授权页，完成登录后自动启动服务。"
-            if let detail, !detail.isEmpty { return "\(base)\n\n\(detail)" }
-            return base
+        case .authenticationRequired:
+            return english
+                ? "Your login has expired. Sign in via your browser to start the service automatically."
+                : "登录态已失效，将在浏览器打开授权页并在完成后自动启动。"
         case let .failed(zh, en, detail, _):
             let base = english ? en : zh
             if let detail, !detail.isEmpty { return "\(base)\n\n\(detail)" }
