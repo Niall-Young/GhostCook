@@ -11,7 +11,6 @@ final class PluginsPreferencesModel: ObservableObject {
     @Published var updatingPluginID: String?
     @Published var feedbackMessage: String?
     @Published var feedbackIsError = false
-    @Published var copiedSpec = false
     @Published var plugins: [InstalledPlugin] = []
     @Published var brokenPlugins: [BrokenPlugin] = []
     @Published private var revision = 0
@@ -47,15 +46,6 @@ final class PluginsPreferencesModel: ObservableObject {
         revision &+= 1
     }
 
-    func isVisible(_ plugin: InstalledPlugin) -> Bool {
-        settings.isPluginVisible(plugin)
-    }
-
-    func setVisible(_ plugin: InstalledPlugin, _ visible: Bool) {
-        settings.setPluginVisible(plugin, visible: visible)
-        revision &+= 1
-    }
-
     func installFromInput() async {
         let trimmed = sourceInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let manager, !installing else { return }
@@ -67,10 +57,7 @@ final class PluginsPreferencesModel: ObservableObject {
             let installed = try await manager.install(from: trimmed)
             sourceInput = ""
             feedbackIsError = false
-            feedbackMessage = text(
-                "已安装插件“\(installed.name.zh)”，并已添加到控制面板。",
-                "Installed “\(installed.name.en)” and added it to the control panel."
-            )
+            feedbackMessage = text("已安装“\(installed.name.zh)”", "Installed “\(installed.name.en)”")
         } catch let error as PluginError {
             feedbackIsError = true
             feedbackMessage = error.localizedMessage(english: english)
@@ -78,18 +65,6 @@ final class PluginsPreferencesModel: ObservableObject {
             feedbackIsError = true
             feedbackMessage = error.localizedDescription
         }
-    }
-
-    func installFromFolderPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = text("安装", "Install")
-        panel.message = text("选择包含 ghostcook.json 或 plugin.json 的插件目录", "Choose a plugin folder containing ghostcook.json or plugin.json")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        sourceInput = url.path
-        Task { await installFromInput() }
     }
 
     func update(_ plugin: InstalledPlugin) async {
@@ -101,10 +76,7 @@ final class PluginsPreferencesModel: ObservableObject {
         do {
             let updated = try await manager.update(pluginID: plugin.id)
             feedbackIsError = false
-            feedbackMessage = text(
-                "已更新插件“\(updated.name.zh)”。",
-                "Updated “\(updated.name.en)”."
-            )
+            feedbackMessage = text("已更新“\(updated.name.zh)”", "Updated “\(updated.name.en)”")
         } catch let error as PluginError {
             feedbackIsError = true
             feedbackMessage = error.localizedMessage(english: english)
@@ -119,18 +91,14 @@ final class PluginsPreferencesModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         let name = plugin.name.text(english: english)
-        alert.messageText = text("卸载插件“\(name)”？", "Uninstall “\(name)”?")
-        alert.informativeText = text(
-            "将从 GhostCook 插件目录中移除此插件及其数据。",
-            "This removes the plugin and its data from GhostCook’s plugins directory."
-        )
+        alert.messageText = text("卸载“\(name)”？", "Uninstall “\(name)”?")
+        alert.informativeText = text("将移除此插件及其本地数据。", "This removes the plugin and its local data.")
         alert.addButton(withTitle: text("卸载", "Uninstall"))
         alert.addButton(withTitle: text("取消", "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
             try manager.uninstall(pluginID: plugin.id)
-            feedbackIsError = false
-            feedbackMessage = text("已卸载插件“\(name)”。", "Uninstalled “\(name)”.")
+            feedbackMessage = nil
         } catch let error as PluginError {
             feedbackIsError = true
             feedbackMessage = error.localizedMessage(english: english)
@@ -144,55 +112,10 @@ final class PluginsPreferencesModel: ObservableObject {
         guard let manager else { return }
         do {
             try manager.removeBroken(directory: broken.directory)
-            feedbackIsError = false
-            feedbackMessage = text("已移除“\(broken.id)”。", "Removed “\(broken.id)”.")
+            feedbackMessage = nil
         } catch {
             feedbackIsError = true
             feedbackMessage = error.localizedDescription
-        }
-    }
-
-    func reload() {
-        manager?.reload()
-        feedbackIsError = false
-        feedbackMessage = text("已重新扫描插件目录。", "Reloaded plugins directory.")
-    }
-
-    func openPluginsFolder() {
-        guard let manager else { return }
-        try? manager.ensureDirectoryExists()
-        NSWorkspace.shared.open(manager.directory)
-    }
-
-    func reveal(_ url: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
-
-    func createStarterPlugin() {
-        guard let manager else { return }
-        do {
-            let created = try manager.createStarterPlugin()
-            NSWorkspace.shared.activateFileViewerSelecting([created.directory])
-            feedbackIsError = false
-            feedbackMessage = text(
-                "已创建示例插件“\(created.id)”，并已在访达中显示。",
-                "Created starter plugin “\(created.id)” and revealed it in Finder."
-            )
-        } catch let error as PluginError {
-            feedbackIsError = true
-            feedbackMessage = error.localizedMessage(english: english)
-        } catch {
-            feedbackIsError = true
-            feedbackMessage = error.localizedDescription
-        }
-    }
-
-    func copySpec() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(PluginManager.exampleSpecMarkdown, forType: .string)
-        copiedSpec = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            self?.copiedSpec = false
         }
     }
 }
@@ -200,51 +123,36 @@ final class PluginsPreferencesModel: ObservableObject {
 struct PluginsPreferencesView: View {
     @ObservedObject var model: PluginsPreferencesModel
     let english: Bool
-    @State private var showExample = false
 
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
 
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         TextField(
-                            text("粘贴插件仓库链接、owner/repo 或本地路径", "Paste repo URL, owner/repo, or local path"),
-                            text: $model.sourceInput
+                            "",
+                            text: $model.sourceInput,
+                            prompt: Text(text("粘贴插件仓库链接", "Paste plugin repository URL"))
                         )
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 14))
+                        .frame(maxWidth: .infinity)
                         .disabled(model.installing)
                         .onSubmit {
                             Task { await model.installFromInput() }
                         }
 
-                        Button(text("安装", "Install")) {
-                            Task { await model.installFromInput() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.installing || model.sourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
                         if model.installing {
                             ProgressView().controlSize(.small)
+                        } else {
+                            Button(text("安装", "Install")) {
+                                Task { await model.installFromInput() }
+                            }
+                            .disabled(model.sourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                    }
-
-                    HStack(spacing: 10) {
-                        Button(text("从文件夹安装…", "Install Folder…")) {
-                            model.installFromFolderPanel()
-                        }
-                        .disabled(model.installing)
-
-                        Button(text("打开插件目录", "Open Folder")) {
-                            model.openPluginsFolder()
-                        }
-
-                        Button(text("重新加载", "Reload")) {
-                            model.reload()
-                        }
-                        .disabled(model.installing)
                     }
 
                     if let feedback = model.feedbackMessage {
@@ -253,16 +161,7 @@ struct PluginsPreferencesView: View {
                             .foregroundStyle(model.feedbackIsError ? Color.red : Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-
-                    Text(text(
-                        "支持 Git 仓库链接、GitHub owner/repo 或本地目录；也可直接把插件仓库放入插件目录。仅安装你信任来源的插件。",
-                        "Supports Git URLs, GitHub owner/repo, or local folders. You can also place plugin repositories directly in the plugins folder. Only install plugins you trust."
-                    ))
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, 4)
             } header: {
                 Text(text("安装插件", "Install Plugin"))
                     .font(.system(size: 14, weight: .semibold))
@@ -270,220 +169,97 @@ struct PluginsPreferencesView: View {
 
             Section {
                 if model.plugins.isEmpty {
-                    Text(text(
-                        "尚未安装插件。粘贴插件仓库链接即可安装，或先创建一个示例插件。",
-                        "No plugins installed yet. Paste a plugin repository URL above or create a starter plugin."
-                    ))
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 4)
+                    Text(text("暂无插件", "No plugins installed"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
                 } else {
                     ForEach(model.plugins) { plugin in
                         PluginRowView(
                             plugin: plugin,
                             english: english,
-                            visible: Binding(
-                                get: { model.isVisible(plugin) },
-                                set: { model.setVisible(plugin, $0) }
-                            ),
                             updating: model.updatingPluginID == plugin.id,
                             anyUpdating: model.updatingPluginID != nil,
                             onUpdate: { Task { await model.update(plugin) } },
-                            onReveal: { model.reveal(plugin.directory) },
                             onUninstall: { model.uninstallWithConfirmation(plugin) }
                         )
                     }
                 }
             } header: {
-                let title = model.plugins.isEmpty
-                    ? text("已安装插件", "Installed Plugins")
-                    : text("已安装插件（\(model.plugins.count)）", "Installed Plugins (\(model.plugins.count))")
-                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(text("已安装", "Installed"))
+                    .font(.system(size: 14, weight: .semibold))
             }
 
             if !model.brokenPlugins.isEmpty {
                 Section {
                     ForEach(model.brokenPlugins) { broken in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(broken.id)
-                                .font(.system(size: 14, weight: .semibold))
-                            Text(broken.reason)
-                                .font(.system(size: 14))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            HStack(spacing: 10) {
-                                Button(text("在访达中显示", "Reveal in Finder")) {
-                                    model.reveal(broken.directory)
-                                }
-                                Button(text("移除", "Remove"), role: .destructive) {
-                                    model.removeBroken(broken)
-                                }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(broken.id)
+                                    .font(.system(size: 14, weight: .medium))
+                                Text(broken.reason)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Button(text("移除", "Remove"), role: .destructive) {
+                                model.removeBroken(broken)
                             }
                         }
-                        .padding(.vertical, 4)
                     }
                 } header: {
-                    Text(text("无法加载的插件", "Invalid Plugins"))
+                    Text(text("无法加载", "Invalid"))
                         .font(.system(size: 14, weight: .semibold))
                 }
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(text(
-                        "在插件仓库根目录放置 ghostcook.json，配置名称、图标（SF Symbol 或本地 SVG / PNG / PDF）和命令脚本即可扩展自己的能力。",
-                        "Add a ghostcook.json file at your repository root with a name, an icon (SF Symbol or local SVG/PNG/PDF), and shell commands."
-                    ))
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: 10) {
-                        Button(text("创建示例插件", "Create Starter Plugin")) {
-                            model.createStarterPlugin()
-                        }
-                        Button(model.copiedSpec ? text("已复制插件规范", "Spec Copied") : text("复制插件规范", "Copy Plugin Spec")) {
-                            model.copySpec()
-                        }
-                    }
-
-                    DisclosureGroup(isExpanded: $showExample) {
-                        Text(Self.exampleManifestSnippet)
-                            .font(.system(size: 14, design: .monospaced))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                            .padding(.top, 6)
-                    } label: {
-                        Text(text("查看 ghostcook.json 示例", "View ghostcook.json Example"))
-                            .font(.system(size: 14))
-                    }
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Text(text("开发插件", "Build a Plugin"))
-                    .font(.system(size: 14, weight: .semibold))
             }
         }
         .formStyle(.grouped)
         .font(.system(size: 14))
     }
-
-    private static let exampleManifestSnippet = """
-    {
-      "id": "my-plugin",
-      "name": { "zh": "我的能力", "en": "My Plugin" },
-      "icon": "sparkles",
-      "type": "toggle",
-      "commands": {
-        "status": "./status.sh",
-        "on": "./on.sh",
-        "off": "./off.sh"
-      }
-    }
-    """
 }
 
 private struct PluginRowView: View {
     let plugin: InstalledPlugin
     let english: Bool
-    @Binding var visible: Bool
     let updating: Bool
     let anyUpdating: Bool
     let onUpdate: () -> Void
-    let onReveal: () -> Void
     let onUninstall: () -> Void
 
     private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                PluginIconThumbnail(icon: plugin.icon)
+        HStack(spacing: 12) {
+            PluginIconView(icon: plugin.icon)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(plugin.name.text(english: english))
-                            .font(.system(size: 14, weight: .semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let version = plugin.version, !version.isEmpty {
-                            Text(version.hasPrefix("v") ? version : "v\(version)")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    let detail = plugin.description.text(english: english)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    let metadata = metadataLine
-                    if !metadata.isEmpty {
-                        Text(metadata)
-                            .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(plugin.name.text(english: english))
+                    .font(.system(size: 14))
+                    .lineLimit(1)
+                if let version = plugin.version, !version.isEmpty {
+                    Text(version.hasPrefix("v") ? version : "v\(version)")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-
-                Spacer(minLength: 8)
-
-                Toggle("", isOn: $visible)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .accessibilityLabel(plugin.name.text(english: english))
             }
 
-            HStack(spacing: 10) {
-                if plugin.canUpdate {
-                    Button(text("更新", "Update"), action: onUpdate)
-                        .disabled(anyUpdating)
-                    if updating {
-                        ProgressView().controlSize(.small)
-                    }
-                }
+            Spacer(minLength: 8)
 
-                Button(text("在访达中显示", "Reveal in Finder"), action: onReveal)
-
-                Spacer()
-
-                Button(text("卸载", "Uninstall"), role: .destructive, action: onUninstall)
-                    .disabled(updating)
+            if updating {
+                ProgressView().controlSize(.small)
+            } else if plugin.canUpdate {
+                Button(text("更新", "Update"), action: onUpdate)
+                    .disabled(anyUpdating)
             }
-        }
-        .padding(.vertical, 4)
-    }
 
-    private var metadataLine: String {
-        var parts: [String] = []
-        if plugin.controls.count > 1 {
-            parts.append(text("\(plugin.controls.count) 个控制项", "\(plugin.controls.count) controls"))
+            Button(text("卸载", "Uninstall"), role: .destructive, action: onUninstall)
+                .disabled(updating)
         }
-        if let author = plugin.author, !author.isEmpty {
-            parts.append(author)
-        }
-        if let source = plugin.source, !source.isEmpty {
-            parts.append(shortSource(source))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func shortSource(_ raw: String) -> String {
-        if let parsed = try? PluginSource.parse(raw) {
-            return parsed.displayText
-        }
-        return raw
     }
 }
 
-private struct PluginIconThumbnail: View {
+private struct PluginIconView: View {
     let icon: ControlIcon
 
     var body: some View {
@@ -505,8 +281,6 @@ private struct PluginIconThumbnail: View {
             }
         }
         .frame(width: 20, height: 20)
-        .frame(width: 32, height: 32)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
     }
 }

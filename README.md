@@ -40,7 +40,7 @@
 - 31 个内置控制项：桌面图标、深色模式、保持唤醒、蓝牙耳机、专注模式、夜览、屏幕保护、原彩显示、前台应用、麦克风、Xcode 缓存、废纸篓、下载目录、磁盘、剪贴板、隐藏窗口、Dock、电源模式、Music、Spotify、隐藏文件、显示休眠、分辨率、小组件、台前调度、屏幕与键盘清洁、锁屏、退出其他应用、飞书 aily。
 - 插件扩展系统：在设置的“插件”页面粘贴 Git 仓库链接（支持 HTTPS、SSH、`git clone` 命令、GitHub `owner/repo` 简称）或本地目录即可安装、更新和卸载自定义插件；插件支持 SF Symbol 或本地 SVG / PNG / PDF 图标、单控制项或多控制项、动作型（`action`）与开关型（`toggle`）命令，以及独立的持久化数据目录。
 - macOS 26 及以上使用 `NSGlassEffectView` 原生液态玻璃；macOS 13–25 使用 `NSVisualEffectView` 背景模糊。
-- 设置窗口使用系统 SwiftUI 侧栏与分组表单：基础设置整合语言、主题色（跟随系统 / 亮色 / 暗色）、登录启动、权限与关于；控制项支持搜索、勾选与拖动排序；插件页面支持仓库安装、本地目录安装、更新、显示目录、创建示例插件与复制插件规范。侧边栏底部直接展示作者邮箱、GitHub 和 X 联系入口；界面文字不小于 14pt。
+- 设置窗口使用系统 SwiftUI 侧栏与分组表单：基础设置整合语言、主题色（跟随系统 / 亮色 / 暗色）、登录启动、权限与关于；控制项支持搜索、勾选与拖动排序；插件页面支持粘贴仓库地址或本地路径安装、更新与卸载。侧边栏底部直接展示作者邮箱、GitHub 和 X 联系入口；界面文字不小于 14pt。
 - 唤醒、深色与专注模式支持定时；偏好、定时截止时间与磁盘保护在本机保存。
 - 清理下载和 Xcode 派生数据移入废纸篓；清空废纸篓会永久删除其中内容。下载与废纸篓点击后直接执行；Xcode 缓存清理、推出磁盘与退出其他应用先确认。废纸篓清空在独立后台队列运行，最长等待一小时，期间显示进度并禁止重复执行，不阻塞其他系统控制。
 
@@ -69,7 +69,7 @@ open build/DerivedData/Build/Products/Debug/GhostCook.app
 
 在设置的“控制项”页面勾选并拖动调整控制项（含已安装插件提供的控制项）；推出磁盘开关支持长按或右键打开保护名单。
 
-在设置的“插件”页面粘贴插件仓库链接或选择本地目录即可安装，也可直接将插件仓库放到 `~/Library/Application Support/GhostCook/Plugins/` 后点击“重新加载”。插件根目录放置 `ghostcook.json`（或 `plugin.json`）：
+在设置的“插件”页面粘贴插件仓库链接或本地路径即可安装，也可直接将插件仓库放到 `~/Library/Application Support/GhostCook/Plugins/`。插件根目录放置 `ghostcook.json`（或 `plugin.json`）：
 
 ```json
 {
@@ -135,7 +135,7 @@ Reference revision: `ba2c9d7eb9502ae2964408457a0c480903694421`. The separate ide
 - 31 built-in controls: desktop icons, Dark Mode, Keep Awake, Bluetooth headphones, Focus, Night Shift, screen saver, True Tone, front app, microphone, Xcode cache, Trash, Downloads, disks, clipboard, hide window, Dock, power modes, Music, Spotify, hidden files, display sleep, resolution, widgets, Stage Manager, screen and keyboard cleaning, lock screen, quit other apps, and Feishu aily.
 - Plugin system: install, update, and uninstall custom plugins from Settings → Plugins by pasting a Git repository URL (HTTPS, SSH, `git clone` command, or GitHub `owner/repo` shorthand) or selecting a local folder. Plugins support SF Symbols or local SVG/PNG/PDF icons, single or multiple controls, `action` and `toggle` commands, and per-plugin persistent data directories.
 - Native `NSGlassEffectView` Liquid Glass on macOS 26+; `NSVisualEffectView` background blur on macOS 13–25.
-- Settings use the system SwiftUI sidebar and grouped form: General combines language, appearance (System / Light / Dark), launch at login, permissions and About; Controls supports search, selection and drag ordering; Plugins manages repository/folder installation, updates, starter plugin creation and spec copying. Author email, GitHub and X links sit directly at the bottom of the sidebar; interface text is at least 14 pt.
+- Settings use the system SwiftUI sidebar and grouped form: General combines language, appearance (System / Light / Dark), launch at login, permissions and About; Controls supports search, selection and drag ordering; Plugins installs from a pasted repository URL or local path and manages updates and removal. Author email, GitHub and X links sit directly at the bottom of the sidebar; interface text is at least 14 pt.
 - Timers for Keep Awake, Dark Mode and Focus; preferences, deadlines and disk protection persist locally.
 - Downloads and Xcode derived data are moved to Trash; emptying Trash permanently deletes its contents. Downloads and Trash execute immediately; Xcode cache cleanup, eject and quit-other-apps actions require confirmation. Emptying Trash runs on a separate background queue with a one-hour timeout, showing progress and preventing duplicate execution while keeping other system controls responsive.
 
@@ -164,7 +164,7 @@ Click “Check for Updates” in General → About. Checks use the public GitHub
 
 Select and drag controls (including controls added by installed plugins) in the Controls settings page. Long-press or right-click the eject switch to manage protected disks.
 
-In Settings → Plugins, paste a plugin repository URL or choose a local folder to install, or place plugin folders directly in `~/Library/Application Support/GhostCook/Plugins/` and click Reload. Place a `ghostcook.json` (or `plugin.json`) manifest at the repository root:
+In Settings → Plugins, paste a plugin repository URL or local path to install, or place plugin folders directly in `~/Library/Application Support/GhostCook/Plugins/`. Place a `ghostcook.json` (or `plugin.json`) manifest at the repository root:
 
 ```json
 {
