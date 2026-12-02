@@ -62,7 +62,7 @@ open build/DerivedData/Build/Products/Debug/GhostCook.app
 
 点击菜单栏幽灵图标打开控制面板。底栏可打开设置或退出。超过 8 项时列表保持固定高度并滚动。辅助功能仅在引导或对应控制操作时申请；自动化、蓝牙与专注状态权限按系统要求处理。
 
-主面板控制项显示图标、名称与开关，不显示辅助文本或错误弹窗；操作错误记录到系统日志。动作完成后图标短暂显示对勾，剪贴板清空后名称显示“剪贴板已清空”两秒。清空只针对系统当前剪贴板，不删除其他应用保存的剪贴板历史。
+主面板控制项显示图标、名称与开关，不显示辅助文本；常规操作错误记录到系统日志，飞书 aily 启动或认证失败会弹出提示并在登录态失效时提供一键重新登录。动作完成后图标短暂显示对勾，剪贴板清空后名称显示“剪贴板已清空”两秒。清空只针对系统当前剪贴板，不删除其他应用保存的剪贴板历史。
 
 在设置的“基础设置 → 关于”点击“检查更新”。更新检查读取 GitHub 公开的最新 Release 页面，不使用 GitHub API，也不需要账号、订阅或 Token。发现较新正式版本后，点击“更新并重新启动”，应用内下载匹配 Mac 架构的 ZIP 或 DMG（优先 ZIP），校验应用标识、版本、Developer ID 签名与 Gatekeeper 评估，通过后退出、替换原位置的应用并重新启动。替换或启动请求失败时恢复旧版本。退出等待最长 30 秒；超时会取消本次更新、保留原应用并清理暂存包，在当前设置页显示失败并允许重试，旧退出回调不会再关闭应用。应用退出后的安装错误会在下次打开更新设置时显示。应用须位于可写入的文件夹，不能直接从 DMG 或 App Translocation 路径更新；没有兼容安装包时显示错误，不触发浏览器下载。版本标签使用 `v0.1.0` 或 `0.1.0` 等数字版本；草稿与预发布不参与检查。
 
@@ -82,7 +82,7 @@ CONFIGURATION=Release ./scripts/build.sh 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=N
 
 产物位于 `build/DerivedData/Build/Products/Release/GhostCook.app`。
 
-自动测试覆盖配置恢复、空选择、排序、定时持久化、31 个符号、真实唤醒断言、材质和滚动布局、命令参数、输出与超时，以及 aily 状态解析；更新测试覆盖版本比较、安装包架构筛选、无发布版本与 HTTP 错误，以及拒绝无效应用、替换安装与失败回滚；独立子进程验证正常更新退出，以及退出等待期间接收失败、取消退出和再次退出；测试也覆盖超时保留原应用、清理暂存包、恢复检查与忽略过期退出回调。实际运行界面检查不等于所有系统操作已完成实机验收。
+自动测试覆盖配置恢复、空选择、排序、定时持久化、31 个符号、真实唤醒断言、材质和滚动布局、命令参数、输出与超时，以及 aily 状态、launchd 任务退出、启动错误与认证修复参数解析；更新测试覆盖版本比较、安装包架构筛选、无发布版本与 HTTP 错误，以及拒绝无效应用、替换安装与失败回滚；独立子进程验证正常更新退出，以及退出等待期间接收失败、取消退出和再次退出；测试也覆盖超时保留原应用、清理暂存包、恢复检查与忽略过期退出回调。实际运行界面检查不等于所有系统操作已完成实机验收。
 
 Debug 包可通过明确的诊断参数打开菜单栏面板或设置窗口；此入口不会进入 Release 包：
 
@@ -95,7 +95,7 @@ open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-settings
 
 - 夜览和原彩显示使用经过运行时检查的可选 CoreBrightness 客户端；它们属于非公开系统接口，可能因系统或硬件变化不可用。专注与电源模式通过辅助功能操作系统控制中心，对应控制项需要显示在菜单栏，其标识可能随系统版本改变。
 - 无耳机、未安装 Spotify/aily 或不支持的硬件不伪造可用状态。蓝牙连接、电源模式、磁盘推出、键盘拦截与授权流程仍需要对应硬件及系统权限验收。尚未在旧版 macOS 上实机验证模糊回退。
-- 飞书 aily 需要 `~/.aily-cli/bin/aily-cli`；启动通过临时 launchd 任务运行，不安装登录任务，退出 GhostCook 不会停止服务。
+- 飞书 aily 需要 `~/.aily-cli/bin/aily-cli`；启动与认证修复在独立后台队列通过临时 launchd 任务运行，不阻塞其他控制项，不安装登录任务，退出 GhostCook 不会停止服务。当登录态失效或未登录时，会立即停止等待并提示一键在浏览器重新登录后自动启动；其他启动失败会提示具体原因并可定位到 `aily-cli.log`。
 - 1.0.4 发布包使用 Developer ID 签名并通过 Apple 公证；从原有 ad-hoc 签名切换后可能需要重新授权辅助功能。独立版本不复用上游的 Tauri 自动更新安装链。
 - 正常退出会释放唤醒断言、屏幕清洁和键盘拦截，并尝试关闭定时控制；关闭失败的截止时间保留，下次启动重试。
 
@@ -135,7 +135,7 @@ Alternatively, open `Onecook.xcodeproj` and run the Onecook scheme. `project.yml
 
 Click the ghost menu bar icon. The footer opens Settings or Quit. More than eight controls scroll within a fixed-height list. Accessibility is requested through onboarding or related controls; automation, Bluetooth and Focus permissions follow macOS requirements.
 
-The main panel shows each control’s icon, name and switch without secondary text or error alerts. Operation errors are written to the system log. Completed actions briefly show a checkmark; clearing the clipboard displays “Clipboard cleared” for two seconds. Only the current system clipboard is cleared, leaving history stored by other apps untouched.
+The main panel shows each control’s icon, name and switch without secondary text. General operation errors are written to the system log, while Feishu aily startup or authentication failures show an alert and offer one-click sign-in recovery when credentials expire. Completed actions briefly show a checkmark; clearing the clipboard displays “Clipboard cleared” for two seconds. Only the current system clipboard is cleared, leaving history stored by other apps untouched.
 
 Click “Check for Updates” in General → About. Checks use the public GitHub latest Release page without the GitHub API, an account, a subscription or a token. When a newer stable release exists, click “Update and Restart” to download a compatible ZIP or DMG within the app (ZIP preferred). The installer verifies the bundle identifier, version, Developer ID signature and Gatekeeper assessment before quitting, replacing the app in its original location and relaunching. A replacement or launch-request failure restores the previous version. The installer waits up to 30 seconds for exit; a timeout cancels the update, preserves the installed app, removes staging, and reports failure in the current settings page so checking can be retried. Stale shutdown callbacks cannot close the app after cancellation. Installation errors after the app has exited appear when update settings are next opened. The app must be in a writable folder, outside a mounted DMG or App Translocation path. A missing compatible archive displays an error without opening a browser. Release tags must be numeric versions such as `v0.1.0` or `0.1.0`; drafts and prereleases are excluded.
 
@@ -155,7 +155,7 @@ CONFIGURATION=Release ./scripts/build.sh 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=N
 
 The app is written to `build/DerivedData/Build/Products/Release/GhostCook.app`.
 
-Automated tests cover preference recovery, empty selection, ordering, timer persistence, all 31 symbols, a real wake assertion, material and scrolling layout, command arguments, output and timeout, and aily status parsing; update tests cover version comparison, installer architecture selection, missing releases and HTTP errors, invalid app rejection, replacement and failure rollback. Separate child processes verify normal update-triggered shutdown and failure delivery, cancellation and a fresh exit within AppKit's termination loop. Tests also cover preserving the installed app on timeout, removing staging, retrying checks and ignoring stale shutdown callbacks. Inspecting the running interface does not establish acceptance of every system operation.
+Automated tests cover preference recovery, empty selection, ordering, timer persistence, all 31 symbols, a real wake assertion, material and scrolling layout, command arguments, output and timeout, and aily status, launchd job exit, startup failure and auth-repair argument parsing; update tests cover version comparison, installer architecture selection, missing releases and HTTP errors, invalid app rejection, replacement and failure rollback. Separate child processes verify normal update-triggered shutdown and failure delivery, cancellation and a fresh exit within AppKit's termination loop. Tests also cover preserving the installed app on timeout, removing staging, retrying checks and ignoring stale shutdown callbacks. Inspecting the running interface does not establish acceptance of every system operation.
 
 The Debug app supports explicit diagnostic arguments to open the menu panel or settings window; this entry is absent from Release builds:
 
@@ -168,6 +168,6 @@ open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-settings
 
 - Night Shift and True Tone use optional runtime-checked CoreBrightness clients. These non-public system interfaces may be unavailable on different hardware or macOS versions. Focus and power modes operate system Control Center through Accessibility; the corresponding items must appear in the menu bar, and their identifiers may change between releases.
 - Missing headphones, Spotify/aily installations or unsupported hardware never produce invented availability. Bluetooth connection, power modes, disk eject, keyboard interception and permission flows still require hardware and permission acceptance. The blur fallback has not been tested on an older macOS installation.
-- Feishu aily requires `~/.aily-cli/bin/aily-cli`. Startup uses a temporary launchd job without installing a login job. Quitting GhostCook leaves the daemon running.
+- Feishu aily requires `~/.aily-cli/bin/aily-cli`. Startup and auth repair run on a separate background queue via temporary launchd jobs without blocking other controls or installing a login job. Quitting GhostCook leaves the daemon running. If login has expired or is missing, GhostCook stops waiting immediately and prompts to sign in via the browser and start the service automatically; other failures report the error detail and offer to reveal `aily-cli.log`.
 - The 1.0.4 release packages use Developer ID signing and are notarized by Apple. Switching from the previous ad-hoc signature may require Accessibility authorization again. This independent version does not reuse the upstream Tauri update installer.
 - Normal exit releases wake assertions, screen cleaning and keyboard interception, and attempts to turn off timed controls. Failed deadlines remain saved for retry on the next launch.

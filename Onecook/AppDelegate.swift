@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var refreshTimer: Timer?
     private var terminating = false
     private var terminationAttempt = 0
+    private var ailyAlertVisible = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -74,8 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.contentViewController = controls; panel.delegate = self
-        store.onError = { control, error in
+        store.onError = { [weak self] control, error in
             NSLog("GhostCook [%@]: %@", control.id, error.localizedDescription)
+            guard let self, control.id == "feishuAily" else { return }
+            self.presentAilyError(error)
         }
         store.onBeforeExternalUI = { [weak self] in self?.hidePanel() }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontAppChanged(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -127,6 +130,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
     private func hidePanel() { panel?.orderOut(nil) }
+    private func presentAilyError(_ error: Error) {
+        guard !ailyAlertVisible else { return }
+        ailyAlertVisible = true
+        defer { ailyAlertVisible = false }
+        hidePanel()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        let ailyError = error as? AilyError
+        switch ailyError {
+        case let .authenticationRequired(_, repairArguments, _):
+            alert.alertStyle = .informational
+            alert.messageText = settings.text("飞书 aily 需要重新登录", "Feishu aily Needs Sign-In")
+            alert.informativeText = ailyError?.localizedMessage(english: settings.english) ?? error.localizedDescription
+            alert.addButton(withTitle: settings.text("重新登录并启动", "Sign In and Start"))
+            alert.addButton(withTitle: settings.text("取消", "Cancel"))
+            if alert.runModal() == .alertFirstButtonReturn {
+                store.repairFeishuAily(arguments: repairArguments)
+            }
+        default:
+            alert.alertStyle = .warning
+            alert.messageText = settings.text("飞书 aily 操作失败", "Feishu aily Failed")
+            alert.informativeText = ailyError?.localizedMessage(english: settings.english) ?? error.localizedDescription
+            alert.addButton(withTitle: settings.text("好", "OK"))
+            let logPath = ailyError?.logPath ?? AilyService.existingLogPath
+            if let logPath, FileManager.default.fileExists(atPath: logPath) {
+                alert.addButton(withTitle: settings.text("查看日志", "Reveal Log"))
+                if alert.runModal() == .alertSecondButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: logPath)])
+                }
+            } else {
+                alert.runModal()
+            }
+        }
+    }
     private func showPreferences(_ pane: Int) {
         hidePanel()
         if preferences == nil {

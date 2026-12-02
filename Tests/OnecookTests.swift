@@ -124,6 +124,111 @@ final class OnecookTests: XCTestCase {
         XCTAssertNil(AilyService.parseStatus("not JSON"))
         XCTAssertNil(AilyService.parseStatus("{\"message\":\"permission denied\"}"))
     }
+    func testAilyLaunchctlJobParsingIgnoresNestedCoalitionState() {
+        let failed = """
+        gui/501/dev.nialyoung.onecook.aily-start.1 = {
+        \tactive count = 0
+        \tstate = not running
+        \truns = 1
+        \tlast exit code = 1
+        \tresource coalition = {
+        \t\tstate = active
+        \t}
+        }
+        """
+        let failedJob = AilyService.parseLaunchctlJob(failed)
+        XCTAssertEqual(failedJob, AilyJobStatus(running: false, runs: 1, exitCode: 1))
+        XCTAssertEqual(failedJob?.finished, true)
+
+        let running = """
+        gui/501/dev.nialyoung.onecook.aily-start.2 = {
+        \tstate = running
+        \truns = 1
+        \tlast exit code = (never exited)
+        }
+        """
+        let runningJob = AilyService.parseLaunchctlJob(running)
+        XCTAssertEqual(runningJob, AilyJobStatus(running: true, runs: 1, exitCode: nil))
+        XCTAssertEqual(runningJob?.finished, false)
+
+        let signaled = """
+        gui/501/dev.nialyoung.onecook.aily-start.3 = {
+        \tstate = not running
+        \truns = 1
+        \tlast exit code = 15: terminated
+        }
+        """
+        XCTAssertEqual(AilyService.parseLaunchctlJob(signaled)?.exitCode, 15)
+    }
+    func testAilyStartupFailureDetectsAuthRepairLoginAndGenericErrors() {
+        let expiredStderr = """
+        daemon failed to start within 120000ms — see /tmp/aily-cli.log
+        authentication required: Saved login is invalid or no longer accepted. Sign in again to continue (env=online).
+        repair: aily-cli auth repair --as 7095756091555840003 --env online
+        Aily runtime build: version=0.1.44 aggregate=abc ref=abc
+        """
+        XCTAssertEqual(
+            AilyService.parseStartupFailure(stdout: "", stderr: expiredStderr, exitCode: 1),
+            .authenticationRequired(
+                detail: "authentication required: Saved login is invalid or no longer accepted. Sign in again to continue (env=online).",
+                repairArguments: ["auth", "repair", "--as", "7095756091555840003", "--env", "online"],
+                logPath: "/tmp/aily-cli.log"
+            )
+        )
+
+        let expiredWithoutRepairLine = "authentication required: Saved login is invalid or no longer accepted."
+        XCTAssertEqual(
+            AilyService.parseStartupFailure(stdout: "", stderr: expiredWithoutRepairLine, exitCode: 1, defaultLogPath: "/tmp/default.log"),
+            .authenticationRequired(
+                detail: expiredWithoutRepairLine,
+                repairArguments: ["auth", "repair"],
+                logPath: "/tmp/default.log"
+            )
+        )
+
+        let notLoggedIn = "No user logged in under env \"online\"; run `aily-cli login --env online`."
+        XCTAssertEqual(
+            AilyService.parseStartupFailure(stdout: "", stderr: notLoggedIn, exitCode: 1),
+            .authenticationRequired(
+                detail: notLoggedIn,
+                repairArguments: ["login", "--env", "online"],
+                logPath: nil
+            )
+        )
+
+        let generic = """
+        daemon failed to start within 120000ms — see /tmp/aily-cli.log
+        last daemon error: dial tcp: i/o timeout
+        Aily runtime build: version=0.1.44
+        """
+        XCTAssertEqual(
+            AilyService.parseStartupFailure(stdout: "", stderr: generic, exitCode: 1),
+            .failed(
+                zh: "飞书 aily 启动失败。",
+                en: "Failed to start Feishu aily.",
+                detail: "last daemon error: dial tcp: i/o timeout",
+                logPath: "/tmp/aily-cli.log"
+            )
+        )
+    }
+    func testAilySafeAuthArgumentsFiltersUntrustedFlagsAndValues() {
+        XCTAssertEqual(
+            AilyService.safeAuthArguments(["auth", "repair", "--as", "7095756091555840003", "--env", "online", "--extra", "evil"]),
+            ["auth", "repair", "--as", "7095756091555840003", "--env", "online"]
+        )
+        XCTAssertEqual(
+            AilyService.safeAuthArguments(["auth", "repair", "--as", "$(rm -rf /)", "--env", "invalid"]),
+            ["auth", "repair"]
+        )
+        XCTAssertEqual(
+            AilyService.safeAuthArguments(["daemon", "stop"]),
+            ["auth", "repair"]
+        )
+        XCTAssertEqual(
+            AilyService.safeAuthArguments(["login", "--env", "boe", "--as", "123"]),
+            ["login", "--env", "boe"]
+        )
+    }
     func testBatteryLevelsBelongOnlyToTheSelectedDevice() {
         let inventory: [String: Any] = ["devices": [["My AirPods": ["device_address": "AA-BB", "battery_left": "80%", "battery_right": "70%"]], ["Other": ["battery_left": "10%"]]]]
         XCTAssertEqual(BluetoothAudio.batteryValues(inventory, name: "My AirPods", address: "aa:bb"), ["80%", "70%"])

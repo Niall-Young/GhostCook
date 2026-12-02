@@ -7,6 +7,7 @@ final class ControlStore {
     let cleaning = CleaningController()
     private let pasteboard: NSPasteboard
     private let cleanupQueue = DispatchQueue(label: "dev.nialyoung.onecook.cleanup", qos: .userInitiated)
+    private let ailyQueue = DispatchQueue(label: "dev.nialyoung.onecook.aily", qos: .userInitiated)
     private let queue = DispatchQueue(label: "dev.nialyoung.onecook.operations", qos: .userInitiated)
     private(set) var states: [String: ControlState] = [:]
     private var assertion: IOPMAssertionID = 0
@@ -134,12 +135,34 @@ final class ControlStore {
             } catch { complete(control, enabled: target, duration: nil, error: error) }
             return
         }
-        let operationQueue = ["emptyTrash", "clearDownloads", "xcodeClean"].contains(control.id) ? cleanupQueue : queue
+        let operationQueue: DispatchQueue
+        if ["emptyTrash", "clearDownloads", "xcodeClean"].contains(control.id) {
+            operationQueue = cleanupQueue
+        } else if control.id == "feishuAily" {
+            operationQueue = ailyQueue
+        } else {
+            operationQueue = queue
+        }
         operationQueue.async {
             do {
                 try self.execute(control.id, enabled: target, protected: protected)
                 DispatchQueue.main.async { self.complete(control, enabled: target, duration: duration, error: nil) }
             } catch { DispatchQueue.main.async { self.complete(control, enabled: target, duration: nil, error: error) } }
+        }
+    }
+    func repairFeishuAily(arguments: [String]) {
+        guard let control = Control.all.first(where: { $0.id == "feishuAily" }), !state(control.id).busy else { return }
+        states[control.id]?.busy = true
+        states[control.id]?.message = nil
+        states[control.id]?.completedAt = nil
+        changed()
+        ailyQueue.async {
+            do {
+                try AilyService.repairAndStart(arguments: arguments)
+                DispatchQueue.main.async { self.complete(control, enabled: true, duration: nil, error: nil) }
+            } catch {
+                DispatchQueue.main.async { self.complete(control, enabled: true, duration: nil, error: error) }
+            }
         }
     }
     private func complete(_ control: Control, enabled: Bool, duration: TimeInterval?, error: Error?) {
