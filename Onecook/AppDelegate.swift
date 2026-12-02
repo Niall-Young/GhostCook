@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if event.type != .keyDown && event.window != self.panel && event.window != self.statusItem.button?.window { self.hidePanel() }
             return event
         }
+        store.startObserving()
         store.refresh()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             if self?.panel.isVisible == true { self?.store.refresh() }
@@ -111,12 +112,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func showPanel() {
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() { store.previousApp = front }
+        store.refreshImmediate()
         guard positionPanel() else { NSSound.beep(); return }
         panel.makeKeyAndOrderFront(nil)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
         panel.invalidateShadow()
-        store.refresh()
+        store.refreshSlow()
     }
     @discardableResult private func positionPanel() -> Bool {
         guard let button = statusItem.button, let window = button.window else { return false }

@@ -29,6 +29,7 @@
 		D4D937E3E5419A456A4E4699 /* ControlStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 549A97551F603A943D0721EA /* ControlStore.swift */; };
 		D966DE637572B62D67BCDEF5 /* Interface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D191DD1D851DC3B904A579 /* Interface.swift */; };
 		E09A2E7F1770DFBE0F79CF68 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4F3840DA04022E11989330 /* main.swift */; };
+		F7240E6F47A82879A6161CE7 /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 46230CAA7D28098833BF5BF8 /* CoreAudio.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		3F642B736BA3B1BD1F2D0A18 /* IOBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOBluetooth.framework; path = System/Library/Frameworks/IOBluetooth.framework; sourceTree = SDKROOT; };
 		42DADD54A81F6A42B8A118E5 /* OnecookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OnecookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4373BEAB3FD23EAF6F0E8633 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		46230CAA7D28098833BF5BF8 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		5480AE01A3EED971969CA0E6 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		549A97551F603A943D0721EA /* ControlStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlStore.swift; sourceTree = "<group>"; };
 		5EA3FCC3463DA383996EF73E /* GhostCook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GhostCook.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -75,6 +77,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B505640B04F2656C7198F7CF /* AppKit.framework in Frameworks */,
+				F7240E6F47A82879A6161CE7 /* CoreAudio.framework in Frameworks */,
 				CC29D2A8120E682B0DC09200 /* IOKit.framework in Frameworks */,
 				A9F386BCBCFE1C0E583CC2C3 /* IOBluetooth.framework in Frameworks */,
 				60477E2CC95A05C30560575E /* Intents.framework in Frameworks */,
@@ -88,6 +91,7 @@
 			isa = PBXGroup;
 			children = (
 				39C8BC346DD8A13744E39EFC /* AppKit.framework */,
+				46230CAA7D28098833BF5BF8 /* CoreAudio.framework */,
 				EB85E551CC8DE8C91BA68206 /* Intents.framework */,
 				3F642B736BA3B1BD1F2D0A18 /* IOBluetooth.framework */,
 				5480AE01A3EED971969CA0E6 /* IOKit.framework */,

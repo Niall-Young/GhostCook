@@ -335,5 +335,95 @@ final class OnecookTests: XCTestCase {
         wait(for: [stopped], timeout: 5)
         XCTAssertNil(settings.deadlines["awake"])
     }
+    func testCommandBoolReadsNativePreferencesAndFallbacks() {
+        XCTAssertTrue(Command.bool(suite, "missingTrue", fallback: true))
+        XCTAssertFalse(Command.bool(suite, "missingFalse", fallback: false))
+        defaults.set(true, forKey: "boolTrue")
+        defaults.set(false, forKey: "boolFalse")
+        defaults.set(1, forKey: "intTrue")
+        defaults.set(0, forKey: "intFalse")
+        defaults.set("YES", forKey: "stringYes")
+        defaults.set("true", forKey: "stringTrue")
+        defaults.set("1", forKey: "stringOne")
+        defaults.set("false", forKey: "stringFalse")
+        XCTAssertTrue(Command.bool(suite, "boolTrue"))
+        XCTAssertFalse(Command.bool(suite, "boolFalse", fallback: true))
+        XCTAssertTrue(Command.bool(suite, "intTrue"))
+        XCTAssertFalse(Command.bool(suite, "intFalse", fallback: true))
+        XCTAssertTrue(Command.bool(suite, "stringYes"))
+        XCTAssertTrue(Command.bool(suite, "stringTrue"))
+        XCTAssertTrue(Command.bool(suite, "stringOne"))
+        XCTAssertFalse(Command.bool(suite, "stringFalse", fallback: true))
+    }
+    @MainActor func testRefreshUpdatesFastImmediatelyAndProbesOnlyVisibleSlowControlsConcurrently() {
+        settings.visible = ["lowPower", "highPower", "feishuAily"]
+        let lock = NSLock()
+        var probed: [String] = []
+        let releaseAily = DispatchSemaphore(value: 0)
+        let store = ControlStore(
+            settings: settings,
+            slowProbe: { id in
+                lock.lock(); probed.append(id); lock.unlock()
+                if id == "feishuAily" {
+                    _ = releaseAily.wait(timeout: .now() + 5)
+                    return ControlState(enabled: true, available: true, known: true)
+                }
+                return ControlState(enabled: true, available: true, known: true)
+            },
+            slowFallback: { _ in nil }
+        )
+
+        store.refreshImmediate()
+        XCTAssertTrue(store.state("lowPower").known)
+        XCTAssertFalse(store.state("highPower").known)
+        XCTAssertFalse(store.state("feishuAily").known)
+
+        let highPowerUpdated = XCTNSNotificationExpectation(name: .controlsChanged, object: store)
+        highPowerUpdated.handler = { _ in store.state("highPower").known && store.state("highPower").enabled }
+        store.refreshSlow()
+        wait(for: [highPowerUpdated], timeout: 3)
+        XCTAssertFalse(store.state("feishuAily").enabled)
+
+        let ailyUpdated = XCTNSNotificationExpectation(name: .controlsChanged, object: store)
+        ailyUpdated.handler = { _ in store.state("feishuAily").known && store.state("feishuAily").enabled }
+        releaseAily.signal()
+        wait(for: [ailyUpdated], timeout: 3)
+
+        lock.lock()
+        let recorded = Set(probed)
+        lock.unlock()
+        XCTAssertEqual(recorded, Set(["highPower", "feishuAily"]))
+    }
+    @MainActor func testStaleSlowProbeDoesNotOverwriteNewerPlayerNotification() {
+        settings.visible = ["music"]
+        let probeStarted = DispatchSemaphore(value: 0)
+        let finishProbe = DispatchSemaphore(value: 0)
+        let probeFinished = XCTestExpectation(description: "slow probe completed")
+        let store = ControlStore(
+            settings: settings,
+            slowProbe: { _ in
+                probeStarted.signal()
+                _ = finishProbe.wait(timeout: .now() + 5)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { probeFinished.fulfill() }
+                return ControlState(enabled: false, available: true, known: true)
+            },
+            slowFallback: { _ in nil }
+        )
+
+        store.refreshSlow()
+        XCTAssertEqual(probeStarted.wait(timeout: .now() + 3), .success)
+
+        let notification = Notification(
+            name: Notification.Name("com.apple.Music.playerInfo"),
+            object: nil,
+            userInfo: ["Player State": "Playing"]
+        )
+        store.applyPlayerNotification(id: "music", bundle: "com.apple.Music", notification: notification)
+        XCTAssertTrue(store.state("music").enabled)
+
+        finishProbe.signal()
+        wait(for: [probeFinished], timeout: 3)
+        XCTAssertTrue(store.state("music").enabled)
+    }
     private func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
 }

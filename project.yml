@@ -39,6 +39,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: GhostCook
     dependencies:
       - sdk: AppKit.framework
+      - sdk: CoreAudio.framework
       - sdk: IOKit.framework
       - sdk: IOBluetooth.framework
       - sdk: Intents.framework

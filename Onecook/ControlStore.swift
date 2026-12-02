@@ -1,31 +1,52 @@
 import AppKit
+import IOBluetooth
 import IOKit.pwr_mgt
 import Intents
 
 final class ControlStore {
+    static let fastIDs: Set<String> = [
+        "desktop", "darkMode", "awake", "hideDock", "hiddenFiles", "hideWidgets",
+        "stageManager", "lowPower", "muteMic", "airpods", "nightShift", "trueTone", "dnd"
+    ]
+    static let slowIDs: Set<String> = ["highPower", "music", "spotify", "feishuAily"]
+
     let settings: Settings
     let cleaning = CleaningController()
     private let pasteboard: NSPasteboard
+    private let slowProbe: (String) -> ControlState?
+    private let slowFallback: (String) -> ControlState?
     private let cleanupQueue = DispatchQueue(label: "dev.nialyoung.onecook.cleanup", qos: .userInitiated)
     private let ailyQueue = DispatchQueue(label: "dev.nialyoung.onecook.aily", qos: .userInitiated)
     private let queue = DispatchQueue(label: "dev.nialyoung.onecook.operations", qos: .userInitiated)
+    private let probeQueue = DispatchQueue(label: "dev.nialyoung.onecook.probe", qos: .userInitiated, attributes: .concurrent)
     private(set) var states: [String: ControlState] = [:]
     private var assertion: IOPMAssertionID = 0
-    private var refreshInProgress = false
+    private var activeFastProbes: Set<String> = []
+    private var activeProbes: Set<String> = []
+    private var generations: [String: UInt64] = [:]
+    private var lastVisibleIDs: Set<String>
+    private var observing = false
+    private var bluetoothConnectNotification: IOBluetoothUserNotification?
+    private var bluetoothDisconnectNotifications: [String: IOBluetoothUserNotification] = [:]
     private var timer: Timer?
     private var shutdownID: UUID?
     private var focusAuthorizationRequested = false
     private var retryAfter: [String: Date] = [:]
     private(set) var audioDeviceName: String?
-    private(set) var audioBattery: String?
-    private var lastBatteryRead = Date.distantPast
-    private var cachedBattery: String?
     var previousApp: NSRunningApplication?
     var onError: ((Control, Error) -> Void)?
     var onBeforeExternalUI: (() -> Void)?
-    init(settings: Settings, pasteboard: NSPasteboard = .general) {
+    init(
+        settings: Settings,
+        pasteboard: NSPasteboard = .general,
+        slowProbe: @escaping (String) -> ControlState? = ControlStore.defaultSlowProbe,
+        slowFallback: @escaping (String) -> ControlState? = ControlStore.defaultImmediateSlowFallback
+    ) {
         self.settings = settings
         self.pasteboard = pasteboard
+        self.slowProbe = slowProbe
+        self.slowFallback = slowFallback
+        self.lastVisibleIDs = Set(settings.selectedControls.map(\.id))
         for control in Control.all { states[control.id] = ControlState(known: control.isAction) }
         cleaning.onScreenStopped = { [weak self] in self?.states["cleanScreen"]?.enabled = false; self?.changed() }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -33,68 +54,329 @@ final class ControlStore {
     }
     deinit {
         timer?.invalidate()
+        stopObserving()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
     func state(_ id: String) -> ControlState { states[id] ?? ControlState() }
     func changed() { NotificationCenter.default.post(name: .controlsChanged, object: self) }
-    @objc private func wake() { refresh(); tick() }
-    func refresh() {
-        guard !refreshInProgress else { return }
-        refreshInProgress = true
-        queue.async {
-            let snapshot = self.snapshot(awake: self.assertion != 0)
-            DispatchQueue.main.async {
-                for (id, value) in snapshot where self.states[id]?.busy != true {
-                    var next = value
-                    if !next.known { next.enabled = self.states[id]?.enabled ?? false }
-                    next.message = self.states[id]?.message
-                    self.states[id] = next
-                }
-                self.refreshInProgress = false
-                self.changed()
-            }
+    private var visibleIDs: Set<String> { Set(settings.selectedControls.map(\.id)) }
+    private func bumpGeneration(_ id: String) { generations[id, default: 0] &+= 1 }
+
+    func startObserving() {
+        guard !observing else { return }
+        observing = true
+        bluetoothConnectNotification = IOBluetoothDevice.register(
+            forConnectNotifications: self,
+            selector: #selector(bluetoothConnected(_:device:))
+        )
+        for device in BluetoothAudio.audioDevices where device.isConnected() {
+            registerBluetoothDisconnect(for: device)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(systemDarkModeChanged),
+            name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(musicPlayerStateChanged(_:)),
+            name: Notification.Name("com.apple.Music.playerInfo"),
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(spotifyPlayerStateChanged(_:)),
+            name: Notification.Name("com.spotify.client.PlaybackStateChanged"),
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(lowPowerModeChanged),
+            name: .NSProcessInfoPowerStateDidChange,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(settingsChanged(_:)),
+            name: .settingsChanged,
+            object: settings
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(applicationTerminated(_:)),
+            name: NSWorkspace.didTerminateApplicationNotification,
+            object: nil
+        )
+    }
+
+    func stopObserving() {
+        guard observing else { return }
+        observing = false
+        bluetoothConnectNotification?.unregister()
+        bluetoothConnectNotification = nil
+        for notification in bluetoothDisconnectNotifications.values { notification.unregister() }
+        bluetoothDisconnectNotifications.removeAll()
+        DistributedNotificationCenter.default().removeObserver(self)
+        NotificationCenter.default.removeObserver(self, name: .NSProcessInfoPowerStateDidChange, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .settingsChanged, object: settings)
+        NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+    }
+
+    private func registerBluetoothDisconnect(for device: IOBluetoothDevice) {
+        let key = device.addressString ?? device.name ?? ""
+        guard !key.isEmpty, bluetoothDisconnectNotifications[key] == nil else { return }
+        if let notification = device.register(forDisconnectNotification: self, selector: #selector(bluetoothDisconnected(_:device:))) {
+            bluetoothDisconnectNotifications[key] = notification
         }
     }
-    private func snapshot(awake: Bool) -> [String: ControlState] {
-        var result: [String: ControlState] = [:]
-        func add(_ id: String, _ enabled: Bool, available: Bool = true, known: Bool = true) { result[id] = ControlState(enabled: enabled, available: available, known: known) }
-        add("desktop", !Command.bool("com.apple.finder", "CreateDesktop", fallback: true))
-        let dark = (try? Command.run("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"], timeout: 3)) == "Dark"
-        add("darkMode", dark)
-        add("awake", awake)
-        add("hideDock", Command.bool("com.apple.dock", "autohide"))
-        add("hiddenFiles", Command.bool("com.apple.finder", "AppleShowAllFiles"))
-        add("hideWidgets", Command.bool("com.apple.WindowManager", "StandardHideWidgets") && Command.bool("com.apple.WindowManager", "StageManagerHideWidgets"))
-        add("stageManager", Command.bool("com.apple.WindowManager", "GloballyEnabled"))
-        add("lowPower", ProcessInfo.processInfo.isLowPowerModeEnabled)
-        let power = (try? Command.run("/usr/bin/pmset", ["-g", "custom"], timeout: 3)) ?? ""
-        let highPowerSupported = power.range(of: #"(?m)^\s*(highpowermode|powermode)\s+"#, options: .regularExpression) != nil
-        add("highPower", power.range(of: #"(?m)^\s*(highpowermode\s+1|powermode\s+2)"#, options: .regularExpression) != nil, available: highPowerSupported, known: highPowerSupported)
-        let volume = try? Command.script("input volume of (get volume settings)")
-        add("muteMic", volume == "0", known: volume != nil)
-        let device = BluetoothAudio.preferred
-        add("airpods", device?.isConnected() ?? false, available: device != nil)
-        if Date().timeIntervalSince(lastBatteryRead) > 60 {
-            cachedBattery = device.flatMap { BluetoothAudio.batterySummary($0) }
-            lastBatteryRead = Date()
-        }
-        let name = device?.name, battery = cachedBattery
-        DispatchQueue.main.async { self.audioDeviceName = name; self.audioBattery = battery }
 
-        for id in ["nightShift", "trueTone"] { result[id] = DisplayFeatures.state(id) }
-        let focus = INFocusStatusCenter.default
-        let focused = focus.authorizationStatus == .authorized ? focus.focusStatus.isFocused : nil
-        add("dnd", focused ?? false, known: focused != nil)
-        for (id, bundle, name) in [("music", "com.apple.Music", "Music"), ("spotify", "com.spotify.client", "Spotify")] {
-            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil
-            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
-            let playing = running ? try? Command.script("tell application \"\(name)\" to get player state as string") : "stopped"
-            add(id, playing == "playing", available: installed, known: playing != nil)
+    @objc private func bluetoothConnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if BluetoothAudio.isAudioDevice(device) {
+                self.registerBluetoothDisconnect(for: device)
+            }
+            self.refreshImmediate(ids: ["airpods"])
         }
-        let aily = AilyService.status()
-        add("feishuAily", aily ?? false, available: AilyService.installed, known: aily != nil)
-        return result
+    }
+
+    @objc private func bluetoothDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let key = device.addressString ?? device.name ?? ""
+            if let existing = self.bluetoothDisconnectNotifications.removeValue(forKey: key) {
+                existing.unregister()
+            }
+            self.refreshImmediate(ids: ["airpods"])
+        }
+    }
+
+    @objc private func systemDarkModeChanged() {
+        DispatchQueue.main.async { [weak self] in self?.refreshImmediate(ids: ["darkMode"]) }
+    }
+
+    @objc private func lowPowerModeChanged() {
+        DispatchQueue.main.async { [weak self] in self?.refreshImmediate(ids: ["lowPower"]) }
+    }
+
+    @objc private func musicPlayerStateChanged(_ notification: Notification) {
+        applyPlayerNotification(id: "music", bundle: "com.apple.Music", notification: notification)
+    }
+
+    @objc private func spotifyPlayerStateChanged(_ notification: Notification) {
+        applyPlayerNotification(id: "spotify", bundle: "com.spotify.client", notification: notification)
+    }
+
+    func applyPlayerNotification(id: String, bundle: String, notification: Notification) {
+        guard let playerState = notification.userInfo?["Player State"] as? String else { return }
+        let normalized = playerState.lowercased()
+        let playing = normalized == "playing"
+        let apply = { [weak self] in
+            guard let self, self.states[id]?.busy != true else { return }
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil
+            self.bumpGeneration(id)
+            self.apply(ControlState(enabled: playing, available: installed, known: true), for: id)
+            self.changed()
+        }
+        if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
+    }
+
+    @objc private func applicationTerminated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let bundle = app.bundleIdentifier else { return }
+        let id: String
+        switch bundle {
+        case "com.apple.Music": id = "music"
+        case "com.spotify.client": id = "spotify"
+        default: return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.states[id]?.busy != true else { return }
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil
+            self.bumpGeneration(id)
+            self.apply(ControlState(enabled: false, available: installed, known: true), for: id)
+            self.changed()
+        }
+    }
+
+    @objc private func settingsChanged(_ notification: Notification) {
+        let current = visibleIDs
+        let added = current.subtracting(lastVisibleIDs)
+        lastVisibleIDs = current
+        guard !added.isEmpty else { return }
+        refresh(ids: added)
+    }
+
+    @objc private func wake() { refresh(); tick() }
+
+    private func apply(_ value: ControlState, for id: String) {
+        guard states[id]?.busy != true else { return }
+        var next = value
+        if !next.known { next.enabled = states[id]?.enabled ?? false }
+        next.message = states[id]?.message
+        states[id] = next
+    }
+
+    static func defaultImmediateSlowFallback(_ id: String) -> ControlState? {
+        switch id {
+        case "music":
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") != nil
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty
+            return (installed && running) ? nil : ControlState(enabled: false, available: installed, known: true)
+        case "spotify":
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.spotify.client").isEmpty
+            return (installed && running) ? nil : ControlState(enabled: false, available: installed, known: true)
+        case "feishuAily":
+            return AilyService.installed ? nil : ControlState(enabled: false, available: false, known: true)
+        default:
+            return nil
+        }
+    }
+
+    func refreshImmediate(ids: Set<String>? = nil) {
+        let targetIDs = ids ?? visibleIDs
+        let fastTargets = targetIDs.intersection(Self.fastIDs)
+        let slowTargets = targetIDs.intersection(Self.slowIDs)
+        var didUpdate = false
+        if !fastTargets.isEmpty {
+            let awake = states["awake"]?.enabled ?? false
+            let (snapshot, audioName) = Self.readFastSnapshot(ids: fastTargets, awake: awake)
+            for (id, value) in snapshot where states[id]?.busy != true {
+                bumpGeneration(id)
+                apply(value, for: id)
+                didUpdate = true
+            }
+            if fastTargets.contains("airpods") {
+                audioDeviceName = audioName
+                didUpdate = true
+            }
+        }
+        for id in slowTargets where states[id]?.busy != true {
+            if let fallback = slowFallback(id) {
+                bumpGeneration(id)
+                apply(fallback, for: id)
+                didUpdate = true
+            }
+        }
+        if didUpdate { changed() }
+    }
+
+    func refreshSlow(ids: Set<String>? = nil) {
+        let targetIDs = (ids ?? visibleIDs).intersection(Self.slowIDs)
+        guard !targetIDs.isEmpty else { return }
+        var immediateUpdate = false
+        for id in targetIDs {
+            guard states[id]?.busy != true, !activeProbes.contains(id) else { continue }
+            if let fallback = slowFallback(id) {
+                bumpGeneration(id)
+                apply(fallback, for: id)
+                immediateUpdate = true
+                continue
+            }
+            activeProbes.insert(id)
+            let gen = generations[id] ?? 0
+            let probe = slowProbe
+            probeQueue.async { [weak self] in
+                let result = probe(id)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.activeProbes.remove(id)
+                    guard self.generations[id] ?? 0 == gen, self.states[id]?.busy != true, let result else { return }
+                    self.apply(result, for: id)
+                    self.changed()
+                }
+            }
+        }
+        if immediateUpdate { changed() }
+    }
+
+    func refresh(ids: Set<String>? = nil) {
+        let targetIDs = ids ?? visibleIDs
+        let fastTargets = targetIDs.intersection(Self.fastIDs).subtracting(activeFastProbes)
+        if !fastTargets.isEmpty {
+            activeFastProbes.formUnion(fastTargets)
+            let awake = states["awake"]?.enabled ?? false
+            var snapshotGenerations: [String: UInt64] = [:]
+            for id in fastTargets { snapshotGenerations[id] = generations[id] ?? 0 }
+            probeQueue.async { [weak self] in
+                let (snapshot, audioName) = Self.readFastSnapshot(ids: fastTargets, awake: awake)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.activeFastProbes.subtract(fastTargets)
+                    for (id, value) in snapshot where self.states[id]?.busy != true && self.generations[id] ?? 0 == snapshotGenerations[id] {
+                        self.apply(value, for: id)
+                    }
+                    if fastTargets.contains("airpods"), self.generations["airpods"] ?? 0 == snapshotGenerations["airpods"] {
+                        self.audioDeviceName = audioName
+                    }
+                    self.changed()
+                }
+            }
+        }
+        refreshSlow(ids: targetIDs)
+    }
+
+    private static func readFastSnapshot(ids: Set<String>, awake: Bool) -> ([String: ControlState], String?) {
+        var result: [String: ControlState] = [:]
+        var audioName: String?
+        func add(_ id: String, _ enabled: Bool, available: Bool = true, known: Bool = true) {
+            result[id] = ControlState(enabled: enabled, available: available, known: known)
+        }
+        if ids.contains("desktop") { add("desktop", !Command.bool("com.apple.finder", "CreateDesktop", fallback: true)) }
+        if ids.contains("darkMode") { add("darkMode", Command.globalString("AppleInterfaceStyle") == "Dark") }
+        if ids.contains("awake") { add("awake", awake) }
+        if ids.contains("hideDock") { add("hideDock", Command.bool("com.apple.dock", "autohide")) }
+        if ids.contains("hiddenFiles") { add("hiddenFiles", Command.bool("com.apple.finder", "AppleShowAllFiles")) }
+        if ids.contains("hideWidgets") {
+            add("hideWidgets", Command.bool("com.apple.WindowManager", "StandardHideWidgets") && Command.bool("com.apple.WindowManager", "StageManagerHideWidgets"))
+        }
+        if ids.contains("stageManager") { add("stageManager", Command.bool("com.apple.WindowManager", "GloballyEnabled")) }
+        if ids.contains("lowPower") { add("lowPower", ProcessInfo.processInfo.isLowPowerModeEnabled) }
+        if ids.contains("muteMic") {
+            let muted = SystemAudio.inputMuted()
+            add("muteMic", muted ?? false, known: muted != nil)
+        }
+        if ids.contains("airpods") {
+            let device = BluetoothAudio.preferred
+            add("airpods", device?.isConnected() ?? false, available: device != nil)
+            audioName = device?.name
+        }
+        if ids.contains("nightShift") { result["nightShift"] = DisplayFeatures.state("nightShift") }
+        if ids.contains("trueTone") { result["trueTone"] = DisplayFeatures.state("trueTone") }
+        if ids.contains("dnd") {
+            let focus = INFocusStatusCenter.default
+            let focused = focus.authorizationStatus == .authorized ? focus.focusStatus.isFocused : nil
+            add("dnd", focused ?? false, known: focused != nil)
+        }
+        return (result, audioName)
+    }
+
+    static func defaultSlowProbe(_ id: String) -> ControlState? {
+        switch id {
+        case "highPower":
+            let power = (try? Command.run("/usr/bin/pmset", ["-g", "custom"], timeout: 3)) ?? ""
+            let supported = power.range(of: #"(?m)^\s*(highpowermode|powermode)\s+"#, options: .regularExpression) != nil
+            let enabled = power.range(of: #"(?m)^\s*(highpowermode\s+1|powermode\s+2)"#, options: .regularExpression) != nil
+            return ControlState(enabled: enabled, available: supported, known: supported)
+        case "music":
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") != nil
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty
+            let playing = running ? try? Command.script("tell application \"Music\" to get player state as string") : "stopped"
+            return ControlState(enabled: playing == "playing", available: installed, known: playing != nil)
+        case "spotify":
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.spotify.client").isEmpty
+            let playing = running ? try? Command.script("tell application \"Spotify\" to get player state as string") : "stopped"
+            return ControlState(enabled: playing == "playing", available: installed, known: playing != nil)
+        case "feishuAily":
+            let aily = AilyService.status()
+            return ControlState(enabled: aily ?? false, available: AilyService.installed, known: aily != nil)
+        default:
+            return nil
+        }
     }
     func perform(_ control: Control, enabled: Bool? = nil, duration: TimeInterval? = nil) {
         guard !state(control.id).busy else { return }
@@ -106,6 +388,7 @@ final class ControlStore {
             return
         }
         let target = enabled ?? !state(control.id).enabled
+        bumpGeneration(control.id)
         states[control.id]?.busy = true
         states[control.id]?.message = nil
         states[control.id]?.completedAt = nil
@@ -152,6 +435,7 @@ final class ControlStore {
     }
     func repairFeishuAily(arguments: [String]) {
         guard let control = Control.all.first(where: { $0.id == "feishuAily" }), !state(control.id).busy else { return }
+        bumpGeneration(control.id)
         states[control.id]?.busy = true
         states[control.id]?.message = nil
         states[control.id]?.completedAt = nil
@@ -166,6 +450,7 @@ final class ControlStore {
         }
     }
     private func complete(_ control: Control, enabled: Bool, duration: TimeInterval?, error: Error?) {
+        bumpGeneration(control.id)
         states[control.id]?.busy = false
         if let error {
             states[control.id]?.message = error.localizedDescription

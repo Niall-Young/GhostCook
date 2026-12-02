@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreAudio
 import IOBluetooth
 import Intents
 import Darwin
@@ -42,11 +43,63 @@ enum Command {
         try run("/usr/bin/osascript", ["-e", script], timeout: timeout)
     }
     static func bool(_ domain: String, _ key: String, fallback: Bool = false) -> Bool {
-        guard let text = try? run("/usr/bin/defaults", ["read", domain, key], timeout: 3) else { return fallback }
-        return ["1", "true", "yes"].contains(text.lowercased())
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain as CFString) else { return fallback }
+        if let value = raw as? Bool { return value }
+        if let number = raw as? NSNumber { return number.boolValue }
+        if let text = raw as? String { return ["1", "true", "yes"].contains(text.lowercased()) }
+        return fallback
+    }
+    static func globalString(_ key: String) -> String? {
+        CFPreferencesCopyAppValue(key as CFString, kCFPreferencesAnyApplication) as? String
     }
     static func set(_ domain: String, _ key: String, _ value: Bool) throws {
         _ = try run("/usr/bin/defaults", ["write", domain, key, "-bool", value ? "true" : "false"])
+    }
+}
+
+enum SystemAudio {
+    static func inputMuted() -> Bool? {
+        var deviceID = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID) == noErr,
+              deviceID != kAudioObjectUnknown else { return nil }
+        var hasMuteProperty = false
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var muteAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &muteAddress) {
+                var muted: UInt32 = 0
+                var muteSize = UInt32(MemoryLayout<UInt32>.size)
+                if AudioObjectGetPropertyData(deviceID, &muteAddress, 0, nil, &muteSize, &muted) == noErr {
+                    hasMuteProperty = true
+                    if muted != 0 { return true }
+                    break
+                }
+            }
+        }
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            var volumeAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            if AudioObjectHasProperty(deviceID, &volumeAddress) {
+                var scalar: Float32 = 0
+                var scalarSize = UInt32(MemoryLayout<Float32>.size)
+                if AudioObjectGetPropertyData(deviceID, &volumeAddress, 0, nil, &scalarSize, &scalar) == noErr {
+                    return Int((scalar * 100).rounded()) == 0
+                }
+            }
+        }
+        return hasMuteProperty ? false : nil
     }
 }
 
@@ -63,11 +116,16 @@ enum SystemSettings {
 }
 
 enum BluetoothAudio {
+    static func isAudioDevice(_ device: IOBluetoothDevice) -> Bool {
+        device.deviceClassMajor == 4
+            || (device.name ?? "").localizedCaseInsensitiveContains("AirPods")
+            || (device.name ?? "").localizedCaseInsensitiveContains("Beats")
+    }
+    static var audioDevices: [IOBluetoothDevice] {
+        (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter(isAudioDevice)
+    }
     static var preferred: IOBluetoothDevice? {
-        let devices = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter {
-            $0.deviceClassMajor == 4 || ($0.name ?? "").localizedCaseInsensitiveContains("AirPods") || ($0.name ?? "").localizedCaseInsensitiveContains("Beats")
-        }
-        return devices.sorted(by: { (a: IOBluetoothDevice, b: IOBluetoothDevice) -> Bool in
+        audioDevices.sorted(by: { (a: IOBluetoothDevice, b: IOBluetoothDevice) -> Bool in
             if a.isConnected() != b.isConnected() { return a.isConnected() }
             return (a.recentAccessDate() ?? Date.distantPast) > (b.recentAccessDate() ?? Date.distantPast)
         }).first

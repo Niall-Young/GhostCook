@@ -37,7 +37,7 @@
 
 ### 核心能力
 
-- 31 个控制项：桌面图标、深色模式、保持唤醒、蓝牙耳机与可读取的电量、专注模式、夜览、屏幕保护、原彩显示、前台应用、麦克风、Xcode 缓存、废纸篓、下载目录、磁盘、剪贴板、隐藏窗口、Dock、电源模式、Music、Spotify、隐藏文件、显示休眠、分辨率、小组件、台前调度、屏幕与键盘清洁、锁屏、退出其他应用、飞书 aily。
+- 31 个控制项：桌面图标、深色模式、保持唤醒、蓝牙耳机、专注模式、夜览、屏幕保护、原彩显示、前台应用、麦克风、Xcode 缓存、废纸篓、下载目录、磁盘、剪贴板、隐藏窗口、Dock、电源模式、Music、Spotify、隐藏文件、显示休眠、分辨率、小组件、台前调度、屏幕与键盘清洁、锁屏、退出其他应用、飞书 aily。
 - macOS 26 及以上使用 `NSGlassEffectView` 原生液态玻璃；macOS 13–25 使用 `NSVisualEffectView` 背景模糊。
 - 设置窗口使用系统 SwiftUI 侧栏与分组表单：基础设置整合语言、主题色（跟随系统 / 亮色 / 暗色）、登录启动、权限与关于；控制项支持搜索、勾选与拖动排序。侧边栏底部直接展示作者邮箱、GitHub 和 X 联系入口；界面文字不小于 14pt。
 - 唤醒、深色与专注模式支持定时；偏好、定时截止时间与磁盘保护在本机保存。
@@ -110,7 +110,7 @@ Reference revision: `ba2c9d7eb9502ae2964408457a0c480903694421`. The separate ide
 
 ### Features
 
-- 31 controls: desktop icons, Dark Mode, Keep Awake, Bluetooth headphones with available battery readings, Focus, Night Shift, screen saver, True Tone, front app, microphone, Xcode cache, Trash, Downloads, disks, clipboard, hide window, Dock, power modes, Music, Spotify, hidden files, display sleep, resolution, widgets, Stage Manager, screen and keyboard cleaning, lock screen, quit other apps, and Feishu aily.
+- 31 controls: desktop icons, Dark Mode, Keep Awake, Bluetooth headphones, Focus, Night Shift, screen saver, True Tone, front app, microphone, Xcode cache, Trash, Downloads, disks, clipboard, hide window, Dock, power modes, Music, Spotify, hidden files, display sleep, resolution, widgets, Stage Manager, screen and keyboard cleaning, lock screen, quit other apps, and Feishu aily.
 - Native `NSGlassEffectView` Liquid Glass on macOS 26+; `NSVisualEffectView` background blur on macOS 13–25.
 - Settings use the system SwiftUI sidebar and grouped form: General combines language, appearance (System / Light / Dark), launch at login, permissions and About; Controls supports search, selection and drag ordering. Author email, GitHub and X links sit directly at the bottom of the sidebar; interface text is at least 14 pt.
 - Timers for Keep Awake, Dark Mode and Focus; preferences, deadlines and disk protection persist locally.
