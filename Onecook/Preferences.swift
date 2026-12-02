@@ -5,12 +5,14 @@ import SwiftUI
 final class PreferencesController: NSWindowController {
     let settings: Settings
     let controls: ControlListPreferences
+    let plugins: PluginsPreferencesModel
     private let model: PreferencesModel
     var selectedPane: Int { model.selectedPane ?? 0 }
 
     init(settings: Settings) {
         self.settings = settings
         controls = ControlListPreferences(settings: settings)
+        plugins = PluginsPreferencesModel(settings: settings)
         model = PreferencesModel(settings: settings)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 500), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -18,12 +20,12 @@ final class PreferencesController: NSWindowController {
         window.toolbarStyle = .unified
         window.minSize = NSSize(width: 620, height: 460)
         super.init(window: window)
-        window.contentViewController = NSHostingController(rootView: PreferencesRoot(model: model, controls: controls))
+        window.contentViewController = NSHostingController(rootView: PreferencesRoot(model: model, controls: controls, plugins: plugins))
         window.setContentSize(NSSize(width: 660, height: 500))
         window.center()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-    func selectPane(_ pane: Int) { model.selectedPane = pane == 1 ? 1 : 0 }
+    func selectPane(_ pane: Int) { model.selectedPane = (0...2).contains(pane) ? pane : 0 }
     func show(pane: Int) {
         selectPane(pane)
         NSApp.activate(ignoringOtherApps: true)
@@ -69,11 +71,13 @@ private final class PreferencesModel: ObservableObject {
 private struct PreferencesRoot: View {
     @ObservedObject var model: PreferencesModel
     let controls: ControlListPreferences
+    let plugins: PluginsPreferencesModel
     var body: some View {
         NavigationSplitView {
             List(selection: $model.selectedPane) {
                 Label { Text(model.text("基础设置", "General")) } icon: { SettingsBadge(symbol: "gearshape.fill", color: .gray) }.tag(0)
                 Label { Text(model.text("控制项", "Controls")) } icon: { SettingsBadge(symbol: "slider.horizontal.3", color: .blue) }.tag(1)
+                Label { Text(model.text("插件", "Plugins")) } icon: { SettingsBadge(symbol: "puzzlepiece.extension.fill", color: .purple) }.tag(2)
             }
             .listStyle(.sidebar)
             .modifier(FixedSettingsSidebar())
@@ -81,16 +85,27 @@ private struct PreferencesRoot: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { ContactLinks(english: model.english) }
         } detail: {
             Group {
-                if model.selectedPane == 1 {
+                switch model.selectedPane {
+                case 1:
                     ControlsPreferencesView(controller: controls, english: model.english)
-                } else {
+                case 2:
+                    PluginsPreferencesView(model: plugins, english: model.english)
+                default:
                     GeneralPreferencesView(model: model)
                 }
             }
-            .navigationTitle(model.selectedPane == 1 ? model.text("控制项", "Controls") : model.text("基础设置", "General"))
+            .navigationTitle(detailTitle)
         }
         .navigationSplitViewStyle(.balanced)
         .font(.system(size: 14))
+    }
+
+    private var detailTitle: String {
+        switch model.selectedPane {
+        case 1: return model.text("控制项", "Controls")
+        case 2: return model.text("插件", "Plugins")
+        default: return model.text("基础设置", "General")
+        }
     }
 }
 
@@ -314,7 +329,7 @@ final class ControlListPreferences: NSViewController, NSTableViewDataSource, NST
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let control = items[row]
         let cell = NSTableCellView()
-        let icon = NSImageView(); icon.image = NSImage(systemSymbolName: control.symbol, accessibilityDescription: nil); icon.contentTintColor = .secondaryLabelColor
+        let icon = NSImageView(); icon.image = ControlIconRenderer.image(for: control.icon); icon.contentTintColor = .secondaryLabelColor
         icon.imageScaling = .scaleProportionallyUpOrDown
         let title = label(settings.english ? control.en : control.zh, size: 14)
         let accessory: NSView
@@ -339,7 +354,7 @@ final class ControlListPreferences: NSViewController, NSTableViewDataSource, NST
     }
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation { dropOperation == .above ? .move : [] }
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
-        guard let id = info.draggingPasteboard.string(forType: dragType), Control.all.contains(where: { $0.id == id }) else { return false }
+        guard let id = info.draggingPasteboard.string(forType: dragType), settings.allControls.contains(where: { $0.id == id }) else { return false }
         let current = items
         if row < current.count && current[row].id == id { return false }
         settings.move(id, before: row < current.count ? current[row].id : nil)

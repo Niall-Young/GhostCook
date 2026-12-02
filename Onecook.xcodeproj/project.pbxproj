@@ -22,7 +22,9 @@
 		9ECF0400BE303B015C67E1F4 /* Simple-Icons-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = DB9D890A64ACCD8B79DA59B2 /* Simple-Icons-LICENSE.txt */; };
 		A79EE1CA97282788C7A1763E /* Lucide-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = C116DF76F784B4F0E5897697 /* Lucide-LICENSE.txt */; };
 		A9F386BCBCFE1C0E583CC2C3 /* IOBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3F642B736BA3B1BD1F2D0A18 /* IOBluetooth.framework */; };
+		B250C8F8A8A8BBEC2D8F5DF0 /* PluginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E93894ACC2F1B144F89152A /* PluginTests.swift */; };
 		B505640B04F2656C7198F7CF /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 39C8BC346DD8A13744E39EFC /* AppKit.framework */; };
+		BF18C0B807E117ED3B4FD176 /* Plugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9CDE15B6C529CD7132251E /* Plugins.swift */; };
 		C30D0A6E6A74F67781E6980A /* ContactIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 722D1597275C16D0CE527AD9 /* ContactIcons.xcassets */; };
 		C5D0691A74074A50BB518913 /* OnecookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5052FCE8894BEF6C144346 /* OnecookTests.swift */; };
 		CC29D2A8120E682B0DC09200 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5480AE01A3EED971969CA0E6 /* IOKit.framework */; };
@@ -30,6 +32,7 @@
 		D966DE637572B62D67BCDEF5 /* Interface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D191DD1D851DC3B904A579 /* Interface.swift */; };
 		E09A2E7F1770DFBE0F79CF68 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4F3840DA04022E11989330 /* main.swift */; };
 		F7240E6F47A82879A6161CE7 /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 46230CAA7D28098833BF5BF8 /* CoreAudio.framework */; };
+		FA7CC49F2D5729D63BB9DD93 /* PluginPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97E287C22E394A467376869C /* PluginPreferencesView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,6 +49,7 @@
 		10D191DD1D851DC3B904A579 /* Interface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interface.swift; sourceTree = "<group>"; };
 		150A6A63DE18D92705AA7BE9 /* SystemSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSupport.swift; sourceTree = "<group>"; };
 		18852EB450BD2D0E00BC8AC9 /* UpdateInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateInstaller.swift; sourceTree = "<group>"; };
+		1E93894ACC2F1B144F89152A /* PluginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginTests.swift; sourceTree = "<group>"; };
 		24BDD06B45B70396F558C727 /* GhostCook.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = GhostCook.icon; sourceTree = "<group>"; };
 		2F78E35F8C88F1E78B037E4D /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		39C8BC346DD8A13744E39EFC /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
@@ -63,8 +67,10 @@
 		722D1597275C16D0CE527AD9 /* ContactIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ContactIcons.xcassets; sourceTree = "<group>"; };
 		797A6F585365C8BBCE12CE8C /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
 		8D4F3840DA04022E11989330 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		97E287C22E394A467376869C /* PluginPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginPreferencesView.swift; sourceTree = "<group>"; };
 		AC8B9597AC405476C6FB351D /* AilyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AilyService.swift; sourceTree = "<group>"; };
 		C116DF76F784B4F0E5897697 /* Lucide-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Lucide-LICENSE.txt"; sourceTree = "<group>"; };
+		DA9CDE15B6C529CD7132251E /* Plugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins.swift; sourceTree = "<group>"; };
 		DB9D890A64ACCD8B79DA59B2 /* Simple-Icons-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Simple-Icons-LICENSE.txt"; sourceTree = "<group>"; };
 		EB85E551CC8DE8C91BA68206 /* Intents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Intents.framework; path = System/Library/Frameworks/Intents.framework; sourceTree = SDKROOT; };
 		F7F0FDE7A3D1BA11DA1BEB6C /* CleaningController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleaningController.swift; sourceTree = "<group>"; };
@@ -103,6 +109,7 @@
 			isa = PBXGroup;
 			children = (
 				6E5052FCE8894BEF6C144346 /* OnecookTests.swift */,
+				1E93894ACC2F1B144F89152A /* PluginTests.swift */,
 				6A50818AD17D7348DD55BC86 /* UpdateTests.swift */,
 			);
 			path = Tests;
@@ -130,6 +137,8 @@
 				10D191DD1D851DC3B904A579 /* Interface.swift */,
 				8D4F3840DA04022E11989330 /* main.swift */,
 				FA16245512262DBF75A7A50C /* Model.swift */,
+				97E287C22E394A467376869C /* PluginPreferencesView.swift */,
+				DA9CDE15B6C529CD7132251E /* Plugins.swift */,
 				2F78E35F8C88F1E78B037E4D /* Preferences.swift */,
 				150A6A63DE18D92705AA7BE9 /* SystemSupport.swift */,
 				18852EB450BD2D0E00BC8AC9 /* UpdateInstaller.swift */,
@@ -272,6 +281,8 @@
 				2D923D5905D9028F533D3113 /* Devices.swift in Sources */,
 				D966DE637572B62D67BCDEF5 /* Interface.swift in Sources */,
 				3F4F7FDE02703BF266B76A37 /* Model.swift in Sources */,
+				FA7CC49F2D5729D63BB9DD93 /* PluginPreferencesView.swift in Sources */,
+				BF18C0B807E117ED3B4FD176 /* Plugins.swift in Sources */,
 				81AE929E4BDFFBA68F957FD6 /* Preferences.swift in Sources */,
 				0A58F58CB4E8AF0DFEB84297 /* SystemSupport.swift in Sources */,
 				4F5CACD0EA5C8FDFBCDD20B9 /* UpdateInstaller.swift in Sources */,
@@ -285,6 +296,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C5D0691A74074A50BB518913 /* OnecookTests.swift in Sources */,
+				B250C8F8A8A8BBEC2D8F5DF0 /* PluginTests.swift in Sources */,
 				902A0BB588C18391AA21F066 /* UpdateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

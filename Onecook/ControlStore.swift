@@ -17,9 +17,12 @@ final class ControlStore {
     private let slowFallback: (String) -> ControlState?
     private let cleanupQueue = DispatchQueue(label: "dev.nialyoung.onecook.cleanup", qos: .userInitiated)
     private let ailyQueue = DispatchQueue(label: "dev.nialyoung.onecook.aily", qos: .userInitiated)
+    private let pluginQueue = DispatchQueue(label: "dev.nialyoung.onecook.plugins", qos: .userInitiated, attributes: .concurrent)
     private let queue = DispatchQueue(label: "dev.nialyoung.onecook.operations", qos: .userInitiated)
     private let probeQueue = DispatchQueue(label: "dev.nialyoung.onecook.probe", qos: .userInitiated, attributes: .concurrent)
     private(set) var states: [String: ControlState] = [:]
+    private var pluginTitles: [String: String] = [:]
+    private var pluginCompletionMessages: [String: String] = [:]
     private var assertion: IOPMAssertionID = 0
     private var activeFastProbes: Set<String> = []
     private var activeProbes: Set<String> = []
@@ -48,6 +51,10 @@ final class ControlStore {
         self.slowFallback = slowFallback
         self.lastVisibleIDs = Set(settings.selectedControls.map(\.id))
         for control in Control.all { states[control.id] = ControlState(known: control.isAction) }
+        syncPluginStates()
+        if let manager = settings.pluginManager {
+            NotificationCenter.default.addObserver(self, selector: #selector(pluginsChanged), name: .pluginsChanged, object: manager)
+        }
         cleaning.onScreenStopped = { [weak self] in self?.states["cleanScreen"]?.enabled = false; self?.changed() }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -59,9 +66,38 @@ final class ControlStore {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
     func state(_ id: String) -> ControlState { states[id] ?? ControlState() }
+    func pluginTitle(_ id: String) -> String? { pluginTitles[id] }
+    func pluginCompletionMessage(_ id: String) -> String? { pluginCompletionMessages[id] }
     func changed() { NotificationCenter.default.post(name: .controlsChanged, object: self) }
     private var visibleIDs: Set<String> { Set(settings.selectedControls.map(\.id)) }
     private func bumpGeneration(_ id: String) { generations[id, default: 0] &+= 1 }
+
+    private func makePluginContext() -> PluginExecutionContext {
+        PluginExecutionContext(
+            english: settings.english,
+            theme: settings.theme,
+            frontAppBundleID: previousApp?.bundleIdentifier,
+            frontAppName: previousApp?.localizedName
+        )
+    }
+
+    @objc private func pluginsChanged() {
+        syncPluginStates()
+        changed()
+    }
+
+    private func syncPluginStates() {
+        let validIDs = Set(settings.allControls.map(\.id))
+        for key in Array(states.keys) where !validIDs.contains(key) {
+            states.removeValue(forKey: key)
+            pluginTitles.removeValue(forKey: key)
+            pluginCompletionMessages.removeValue(forKey: key)
+        }
+        for control in settings.pluginManager?.controls ?? [] where states[control.id] == nil {
+            let hasStatus = settings.pluginManager?.control(forID: control.id)?.hasStatusCommand ?? false
+            states[control.id] = ControlState(known: control.isAction || !hasStatus)
+        }
+    }
 
     func startObserving() {
         guard !observing else { return }
@@ -265,10 +301,15 @@ final class ControlStore {
     }
 
     func refreshSlow(ids: Set<String>? = nil) {
-        let targetIDs = (ids ?? visibleIDs).intersection(Self.slowIDs)
-        guard !targetIDs.isEmpty else { return }
+        let requested = ids ?? visibleIDs
+        let builtInTargets = requested.intersection(Self.slowIDs)
+        let pluginTargets = requested.compactMap { id -> InstalledPluginControl? in
+            guard let item = settings.pluginManager?.control(forID: id), item.hasStatusCommand else { return nil }
+            return item
+        }
+        guard !builtInTargets.isEmpty || !pluginTargets.isEmpty else { return }
         var immediateUpdate = false
-        for id in targetIDs {
+        for id in builtInTargets {
             guard states[id]?.busy != true, !activeProbes.contains(id) else { continue }
             if let fallback = slowFallback(id) {
                 bumpGeneration(id)
@@ -286,6 +327,24 @@ final class ControlStore {
                     self.activeProbes.remove(id)
                     guard self.generations[id] ?? 0 == gen, self.states[id]?.busy != true, let result else { return }
                     self.apply(result, for: id)
+                    self.changed()
+                }
+            }
+        }
+        let context = makePluginContext()
+        for item in pluginTargets {
+            let id = item.control.id
+            guard states[id]?.busy != true, !activeProbes.contains(id) else { continue }
+            activeProbes.insert(id)
+            let gen = generations[id] ?? 0
+            probeQueue.async { [weak self] in
+                let result = PluginRunner.probe(item, context: context)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.activeProbes.remove(id)
+                    guard self.generations[id] ?? 0 == gen, self.states[id]?.busy != true else { return }
+                    self.apply(result.state, for: id)
+                    self.pluginTitles[id] = result.title
                     self.changed()
                 }
             }
@@ -388,11 +447,33 @@ final class ControlStore {
             return
         }
         let target = enabled ?? !state(control.id).enabled
+        if states[control.id] == nil { states[control.id] = ControlState(known: control.isAction) }
         bumpGeneration(control.id)
         states[control.id]?.busy = true
         states[control.id]?.message = nil
         states[control.id]?.completedAt = nil
+        pluginCompletionMessages.removeValue(forKey: control.id)
         changed()
+        if let pluginControl = settings.pluginManager?.control(forID: control.id) {
+            let context = makePluginContext()
+            pluginQueue.async {
+                do {
+                    let result = try PluginRunner.perform(pluginControl, targetEnabled: target, context: context)
+                    DispatchQueue.main.async {
+                        if let title = result.title { self.pluginTitles[control.id] = title }
+                        if control.isAction, let message = result.message {
+                            self.pluginCompletionMessages[control.id] = message
+                        }
+                        self.complete(control, enabled: result.enabled, duration: nil, error: nil)
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        self.complete(control, enabled: target, duration: nil, error: error)
+                    }
+                }
+            }
+            return
+        }
         let front = previousApp
         let protected = settings.protectedVolumes
         if ["dnd", "lowPower", "highPower", "frontApp", "hideWindow", "lockScreen", "cleanScreen"].contains(control.id) { onBeforeExternalUI?() }
@@ -472,6 +553,7 @@ final class ControlStore {
                     guard let self, self.states[control.id]?.completedAt == completedAt else { return }
                     self.states[control.id]?.completedAt = nil
                     self.states[control.id]?.message = nil
+                    self.pluginCompletionMessages.removeValue(forKey: control.id)
                     self.changed()
                 }
             }

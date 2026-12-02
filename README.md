@@ -37,9 +37,10 @@
 
 ### 核心能力
 
-- 31 个控制项：桌面图标、深色模式、保持唤醒、蓝牙耳机、专注模式、夜览、屏幕保护、原彩显示、前台应用、麦克风、Xcode 缓存、废纸篓、下载目录、磁盘、剪贴板、隐藏窗口、Dock、电源模式、Music、Spotify、隐藏文件、显示休眠、分辨率、小组件、台前调度、屏幕与键盘清洁、锁屏、退出其他应用、飞书 aily。
+- 31 个内置控制项：桌面图标、深色模式、保持唤醒、蓝牙耳机、专注模式、夜览、屏幕保护、原彩显示、前台应用、麦克风、Xcode 缓存、废纸篓、下载目录、磁盘、剪贴板、隐藏窗口、Dock、电源模式、Music、Spotify、隐藏文件、显示休眠、分辨率、小组件、台前调度、屏幕与键盘清洁、锁屏、退出其他应用、飞书 aily。
+- 插件扩展系统：在设置的“插件”页面粘贴 Git 仓库链接（支持 HTTPS、SSH、`git clone` 命令、GitHub `owner/repo` 简称）或本地目录即可安装、更新和卸载自定义插件；插件支持 SF Symbol 或本地 SVG / PNG / PDF 图标、单控制项或多控制项、动作型（`action`）与开关型（`toggle`）命令，以及独立的持久化数据目录。
 - macOS 26 及以上使用 `NSGlassEffectView` 原生液态玻璃；macOS 13–25 使用 `NSVisualEffectView` 背景模糊。
-- 设置窗口使用系统 SwiftUI 侧栏与分组表单：基础设置整合语言、主题色（跟随系统 / 亮色 / 暗色）、登录启动、权限与关于；控制项支持搜索、勾选与拖动排序。侧边栏底部直接展示作者邮箱、GitHub 和 X 联系入口；界面文字不小于 14pt。
+- 设置窗口使用系统 SwiftUI 侧栏与分组表单：基础设置整合语言、主题色（跟随系统 / 亮色 / 暗色）、登录启动、权限与关于；控制项支持搜索、勾选与拖动排序；插件页面支持仓库安装、本地目录安装、更新、显示目录、创建示例插件与复制插件规范。侧边栏底部直接展示作者邮箱、GitHub 和 X 联系入口；界面文字不小于 14pt。
 - 唤醒、深色与专注模式支持定时；偏好、定时截止时间与磁盘保护在本机保存。
 - 清理下载和 Xcode 派生数据移入废纸篓；清空废纸篓会永久删除其中内容。下载与废纸篓点击后直接执行；Xcode 缓存清理、推出磁盘与退出其他应用先确认。废纸篓清空在独立后台队列运行，最长等待一小时，期间显示进度并禁止重复执行，不阻塞其他系统控制。
 
@@ -66,7 +67,27 @@ open build/DerivedData/Build/Products/Debug/GhostCook.app
 
 在设置的“基础设置 → 关于”点击“检查更新”。更新检查读取 GitHub 公开的最新 Release 页面，不使用 GitHub API，也不需要账号、订阅或 Token。发现较新正式版本后，点击“更新并重新启动”，应用内下载匹配 Mac 架构的 ZIP 或 DMG（优先 ZIP），校验应用标识、版本、Developer ID 签名与 Gatekeeper 评估，通过后退出、替换原位置的应用并重新启动。替换或启动请求失败时恢复旧版本。退出等待最长 30 秒；超时会取消本次更新、保留原应用并清理暂存包，在当前设置页显示失败并允许重试，旧退出回调不会再关闭应用。应用退出后的安装错误会在下次打开更新设置时显示。应用须位于可写入的文件夹，不能直接从 DMG 或 App Translocation 路径更新；没有兼容安装包时显示错误，不触发浏览器下载。版本标签使用 `v0.1.0` 或 `0.1.0` 等数字版本；草稿与预发布不参与检查。
 
-在设置的“控制项”页面勾选并拖动调整控制项；推出磁盘开关支持长按或右键打开保护名单。
+在设置的“控制项”页面勾选并拖动调整控制项（含已安装插件提供的控制项）；推出磁盘开关支持长按或右键打开保护名单。
+
+在设置的“插件”页面粘贴插件仓库链接或选择本地目录即可安装，也可直接将插件仓库放到 `~/Library/Application Support/GhostCook/Plugins/` 后点击“重新加载”。插件根目录放置 `ghostcook.json`（或 `plugin.json`）：
+
+```json
+{
+  "id": "my-superpower",
+  "name": { "zh": "我的能力", "en": "My Superpower" },
+  "description": { "zh": "一键开关自定义能力", "en": "Toggle a custom workflow" },
+  "version": "1.0.0",
+  "icon": "sparkles",
+  "type": "toggle",
+  "commands": {
+    "status": "./status.sh",
+    "on": "./on.sh",
+    "off": "./off.sh"
+  }
+}
+```
+
+`icon` 可填 SF Symbol 名称或插件内相对路径（如 `icon.svg`、`icon.png`、`icon.pdf`，默认单色模板渲染，设置 `"iconTemplate": false` 可保留原色）；`type` 支持 `action`（`commands.run`）和 `toggle`（`commands.on`/`off` 或 `commands.toggle` + 可选 `commands.status`）；多控制项插件可使用 `"controls": [...]` 数组。脚本运行时会注入 `GHOSTCOOK_PLUGIN_DIR`、`GHOSTCOOK_PLUGIN_DATA_DIR`、`GHOSTCOOK_LANG`、`GHOSTCOOK_ACTION`、`GHOSTCOOK_TARGET_STATE` 与前台应用信息环境变量。仅安装你信任来源的插件。
 
 ### 开发与验证
 
@@ -82,13 +103,14 @@ CONFIGURATION=Release ./scripts/build.sh 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=N
 
 产物位于 `build/DerivedData/Build/Products/Release/GhostCook.app`。
 
-自动测试覆盖配置恢复、空选择、排序、定时持久化、31 个符号、真实唤醒断言、材质和滚动布局、命令参数、输出与超时，以及 aily 状态、launchd 任务退出、启动错误与认证修复参数解析；更新测试覆盖版本比较、安装包架构筛选、无发布版本与 HTTP 错误，以及拒绝无效应用、替换安装与失败回滚；独立子进程验证正常更新退出，以及退出等待期间接收失败、取消退出和再次退出；测试也覆盖超时保留原应用、清理暂存包、恢复检查与忽略过期退出回调。实际运行界面检查不等于所有系统操作已完成实机验收。
+自动测试覆盖配置恢复、空选择、排序、定时持久化、31 个符号、真实唤醒断言、材质和滚动布局、命令参数、输出与超时，以及 aily 状态、launchd 任务退出、启动错误与认证修复参数解析；插件测试覆盖仓库来源解析、清单与图标校验、路径穿越拦截、多控制项、本地与 Git 拉取更新、状态与动作脚本执行及设置页面路由；更新测试覆盖版本比较、安装包架构筛选、无发布版本与 HTTP 错误，以及拒绝无效应用、替换安装与失败回滚；独立子进程验证正常更新退出，以及退出等待期间接收失败、取消退出和再次退出；测试也覆盖超时保留原应用、清理暂存包、恢复检查与忽略过期退出回调。实际运行界面检查不等于所有系统操作已完成实机验收。
 
 Debug 包可通过明确的诊断参数打开菜单栏面板或设置窗口；此入口不会进入 Release 包：
 
 ```sh
 open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-controls
 open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-settings
+open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-plugins
 ```
 
 ### 常见问题
@@ -110,9 +132,10 @@ Reference revision: `ba2c9d7eb9502ae2964408457a0c480903694421`. The separate ide
 
 ### Features
 
-- 31 controls: desktop icons, Dark Mode, Keep Awake, Bluetooth headphones, Focus, Night Shift, screen saver, True Tone, front app, microphone, Xcode cache, Trash, Downloads, disks, clipboard, hide window, Dock, power modes, Music, Spotify, hidden files, display sleep, resolution, widgets, Stage Manager, screen and keyboard cleaning, lock screen, quit other apps, and Feishu aily.
+- 31 built-in controls: desktop icons, Dark Mode, Keep Awake, Bluetooth headphones, Focus, Night Shift, screen saver, True Tone, front app, microphone, Xcode cache, Trash, Downloads, disks, clipboard, hide window, Dock, power modes, Music, Spotify, hidden files, display sleep, resolution, widgets, Stage Manager, screen and keyboard cleaning, lock screen, quit other apps, and Feishu aily.
+- Plugin system: install, update, and uninstall custom plugins from Settings → Plugins by pasting a Git repository URL (HTTPS, SSH, `git clone` command, or GitHub `owner/repo` shorthand) or selecting a local folder. Plugins support SF Symbols or local SVG/PNG/PDF icons, single or multiple controls, `action` and `toggle` commands, and per-plugin persistent data directories.
 - Native `NSGlassEffectView` Liquid Glass on macOS 26+; `NSVisualEffectView` background blur on macOS 13–25.
-- Settings use the system SwiftUI sidebar and grouped form: General combines language, appearance (System / Light / Dark), launch at login, permissions and About; Controls supports search, selection and drag ordering. Author email, GitHub and X links sit directly at the bottom of the sidebar; interface text is at least 14 pt.
+- Settings use the system SwiftUI sidebar and grouped form: General combines language, appearance (System / Light / Dark), launch at login, permissions and About; Controls supports search, selection and drag ordering; Plugins manages repository/folder installation, updates, starter plugin creation and spec copying. Author email, GitHub and X links sit directly at the bottom of the sidebar; interface text is at least 14 pt.
 - Timers for Keep Awake, Dark Mode and Focus; preferences, deadlines and disk protection persist locally.
 - Downloads and Xcode derived data are moved to Trash; emptying Trash permanently deletes its contents. Downloads and Trash execute immediately; Xcode cache cleanup, eject and quit-other-apps actions require confirmation. Emptying Trash runs on a separate background queue with a one-hour timeout, showing progress and preventing duplicate execution while keeping other system controls responsive.
 
@@ -139,7 +162,27 @@ The main panel shows each control’s icon, name and switch without secondary te
 
 Click “Check for Updates” in General → About. Checks use the public GitHub latest Release page without the GitHub API, an account, a subscription or a token. When a newer stable release exists, click “Update and Restart” to download a compatible ZIP or DMG within the app (ZIP preferred). The installer verifies the bundle identifier, version, Developer ID signature and Gatekeeper assessment before quitting, replacing the app in its original location and relaunching. A replacement or launch-request failure restores the previous version. The installer waits up to 30 seconds for exit; a timeout cancels the update, preserves the installed app, removes staging, and reports failure in the current settings page so checking can be retried. Stale shutdown callbacks cannot close the app after cancellation. Installation errors after the app has exited appear when update settings are next opened. The app must be in a writable folder, outside a mounted DMG or App Translocation path. A missing compatible archive displays an error without opening a browser. Release tags must be numeric versions such as `v0.1.0` or `0.1.0`; drafts and prereleases are excluded.
 
-Select and drag controls in the Controls settings page. Long-press or right-click the eject switch to manage protected disks.
+Select and drag controls (including controls added by installed plugins) in the Controls settings page. Long-press or right-click the eject switch to manage protected disks.
+
+In Settings → Plugins, paste a plugin repository URL or choose a local folder to install, or place plugin folders directly in `~/Library/Application Support/GhostCook/Plugins/` and click Reload. Place a `ghostcook.json` (or `plugin.json`) manifest at the repository root:
+
+```json
+{
+  "id": "my-superpower",
+  "name": { "zh": "我的能力", "en": "My Superpower" },
+  "description": { "zh": "一键开关自定义能力", "en": "Toggle a custom workflow" },
+  "version": "1.0.0",
+  "icon": "sparkles",
+  "type": "toggle",
+  "commands": {
+    "status": "./status.sh",
+    "on": "./on.sh",
+    "off": "./off.sh"
+  }
+}
+```
+
+`icon` accepts an SF Symbol name or a relative file path inside the plugin (`icon.svg`, `icon.png`, `icon.pdf`; rendered as a monochrome template by default, or set `"iconTemplate": false` to preserve colors). `type` supports `action` (`commands.run`) and `toggle` (`commands.on`/`off` or `commands.toggle`, plus optional `commands.status`). Multi-control plugins can declare a `"controls": [...]` array. Plugin scripts receive `GHOSTCOOK_PLUGIN_DIR`, `GHOSTCOOK_PLUGIN_DATA_DIR`, `GHOSTCOOK_LANG`, `GHOSTCOOK_ACTION`, `GHOSTCOOK_TARGET_STATE`, and front-app environment variables. Only install plugins from sources you trust.
 
 ### Development and Verification
 
@@ -155,13 +198,14 @@ CONFIGURATION=Release ./scripts/build.sh 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=N
 
 The app is written to `build/DerivedData/Build/Products/Release/GhostCook.app`.
 
-Automated tests cover preference recovery, empty selection, ordering, timer persistence, all 31 symbols, a real wake assertion, material and scrolling layout, command arguments, output and timeout, and aily status, launchd job exit, startup failure and auth-repair argument parsing; update tests cover version comparison, installer architecture selection, missing releases and HTTP errors, invalid app rejection, replacement and failure rollback. Separate child processes verify normal update-triggered shutdown and failure delivery, cancellation and a fresh exit within AppKit's termination loop. Tests also cover preserving the installed app on timeout, removing staging, retrying checks and ignoring stale shutdown callbacks. Inspecting the running interface does not establish acceptance of every system operation.
+Automated tests cover preference recovery, empty selection, ordering, timer persistence, all 31 symbols, a real wake assertion, material and scrolling layout, command arguments, output and timeout, and aily status, launchd job exit, startup failure and auth-repair argument parsing; plugin tests cover repository source parsing, manifest and icon validation, path-traversal rejection, multi-control plugins, local and Git pull updates, status/action execution, and Settings pane routing; update tests cover version comparison, installer architecture selection, missing releases and HTTP errors, invalid app rejection, replacement and failure rollback. Separate child processes verify normal update-triggered shutdown and failure delivery, cancellation and a fresh exit within AppKit's termination loop. Tests also cover preserving the installed app on timeout, removing staging, retrying checks and ignoring stale shutdown callbacks. Inspecting the running interface does not establish acceptance of every system operation.
 
 The Debug app supports explicit diagnostic arguments to open the menu panel or settings window; this entry is absent from Release builds:
 
 ```sh
 open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-controls
 open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-settings
+open build/DerivedData/Build/Products/Debug/GhostCook.app --args --show-plugins
 ```
 
 ### Troubleshooting

@@ -43,7 +43,8 @@ enum Brand {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let settings = Settings()
+    let pluginManager = PluginManager()
+    lazy var settings = Settings(pluginManager: pluginManager)
     lazy var store = ControlStore(settings: settings)
     private var statusItem: NSStatusItem!
     private var panel: ControlsPanel!
@@ -57,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var terminating = false
     private var terminationAttempt = 0
     private var ailyAlertVisible = false
+    private var pluginAlertVisible = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -77,8 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentViewController = controls; panel.delegate = self
         store.onError = { [weak self] control, error in
             NSLog("GhostCook [%@]: %@", control.id, error.localizedDescription)
-            guard let self, control.id == "feishuAily" else { return }
-            self.presentAilyError(error)
+            guard let self else { return }
+            if control.id == "feishuAily" {
+                self.presentAilyError(error)
+            } else if control.isPlugin {
+                self.presentPluginError(control, error)
+            }
         }
         store.onBeforeExternalUI = { [weak self] in self?.hidePanel() }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontAppChanged(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -97,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !settings.defaults.bool(forKey: "onboardingSeen") && !AXIsProcessTrusted() { showGuide() }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--show-settings") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPreferences(0) } }
+        if ProcessInfo.processInfo.arguments.contains("--show-plugins") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPreferences(2) } }
         if ProcessInfo.processInfo.arguments.contains("--show-controls") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPanel() } }
         #endif
     }
@@ -164,6 +171,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else {
                 alert.runModal()
             }
+        }
+    }
+    private func presentPluginError(_ control: Control, _ error: Error) {
+        guard !pluginAlertVisible else { return }
+        pluginAlertVisible = true
+        defer { pluginAlertVisible = false }
+        hidePanel()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let name = settings.text(control.zh, control.en)
+        alert.messageText = settings.text("\(name) 执行失败", "\(name) Failed")
+        if let pluginError = error as? PluginError {
+            alert.informativeText = pluginError.localizedMessage(english: settings.english)
+        } else {
+            alert.informativeText = error.localizedDescription
+        }
+        alert.addButton(withTitle: settings.text("好", "OK"))
+        if let pluginID = control.pluginID, let plugin = pluginManager.plugin(forID: pluginID) {
+            alert.addButton(withTitle: settings.text("在访达中显示", "Reveal in Finder"))
+            if alert.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([plugin.directory])
+            }
+        } else {
+            alert.runModal()
         }
     }
     private func showPreferences(_ pane: Int) {

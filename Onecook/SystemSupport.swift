@@ -11,9 +11,21 @@ struct OperationError: LocalizedError {
     init(_ message: String) { self.message = message }
 }
 
+struct CommandOutput: Equatable {
+    let exitCode: Int32
+    let stdout: String
+    let stderr: String
+}
+
 // Arguments are always passed directly to Process; no shell interpolation.
 enum Command {
-    static func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 20, environment: [String: String]? = nil, acceptedExitCodes: Set<Int32> = [0]) throws -> String {
+    static func execute(
+        _ path: String,
+        _ arguments: [String],
+        timeout: TimeInterval = 20,
+        environment: [String: String]? = nil,
+        workingDirectory: URL? = nil
+    ) throws -> CommandOutput {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("onecook-command-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -24,7 +36,8 @@ enum Command {
         defer { try? output.close(); try? errors.close() }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path); process.arguments = arguments
-        process.environment = environment
+        if let environment { process.environment = environment }
+        if let workingDirectory { process.currentDirectoryURL = workingDirectory }
         process.standardInput = FileHandle.nullDevice; process.standardOutput = output; process.standardError = errors
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
@@ -36,8 +49,14 @@ enum Command {
         }
         let result = String(decoding: try Data(contentsOf: outURL), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let error = String(decoding: try Data(contentsOf: errorURL), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard acceptedExitCodes.contains(process.terminationStatus) else { throw OperationError(error.isEmpty ? "macOS 拒绝了此操作 / macOS rejected the operation" : error) }
-        return result
+        return CommandOutput(exitCode: process.terminationStatus, stdout: result, stderr: error)
+    }
+    static func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 20, environment: [String: String]? = nil, acceptedExitCodes: Set<Int32> = [0], workingDirectory: URL? = nil) throws -> String {
+        let output = try execute(path, arguments, timeout: timeout, environment: environment, workingDirectory: workingDirectory)
+        guard acceptedExitCodes.contains(output.exitCode) else {
+            throw OperationError(output.stderr.isEmpty ? "macOS 拒绝了此操作 / macOS rejected the operation" : output.stderr)
+        }
+        return output.stdout
     }
     @discardableResult static func script(_ script: String, timeout: TimeInterval = 20) throws -> String {
         try run("/usr/bin/osascript", ["-e", script], timeout: timeout)

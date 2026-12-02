@@ -40,11 +40,14 @@ final class ControlSwitch: NSSwitch {
 final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
 final class ControlIconView: NSImageView {
-    init(symbol: String) {
+    init(icon: ControlIcon) {
         super.init(frame: NSRect(x: 21, y: 17.5, width: 20, height: 20))
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        image = ControlIconRenderer.image(for: icon)
         imageScaling = .scaleProportionallyUpOrDown
         contentTintColor = .secondaryLabelColor
+    }
+    convenience init(symbol: String) {
+        self.init(icon: .symbol(symbol))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
@@ -170,7 +173,7 @@ final class ControlsViewController: NSViewController {
     }
     private func makeRow(_ control: Control, y: CGFloat) -> NSView {
         let row = FlippedView(frame: NSRect(x: 0, y: y, width: 360, height: 55)); row.autoresizingMask = [.width]
-        let icon = ControlIconView(symbol: control.symbol)
+        let icon = ControlIconView(icon: control.icon)
         let title = label(settings.english ? control.en : control.zh)
         let titleHeight = title.fittingSize.height
         title.frame = NSRect(x: 60, y: (row.bounds.height - titleHeight) / 2, width: 232, height: titleHeight)
@@ -199,10 +202,18 @@ final class ControlsViewController: NSViewController {
             guard let (toggle, title, progress, icon) = rows[control.id] else { continue }
             let state = store.state(control.id)
             let completed = control.isAction && state.completedAt != nil
-            icon.image = NSImage(systemSymbolName: completed ? "checkmark.circle" : control.symbol, accessibilityDescription: nil)
-            title.stringValue = control.id == "clipboard" && completed
-                ? settings.text("剪贴板已清空", "Clipboard cleared")
-                : settings.text(control.zh, control.en)
+            icon.image = ControlIconRenderer.image(for: control.icon, completed: completed)
+            if control.id == "clipboard" && completed {
+                title.stringValue = settings.text("剪贴板已清空", "Clipboard cleared")
+            } else if control.isPlugin && completed {
+                let customCompleted = settings.english ? control.completedMessageEN : control.completedMessageZH
+                title.stringValue = store.pluginCompletionMessage(control.id)
+                    ?? (customCompleted?.isEmpty == false ? customCompleted! : settings.text(control.zh, control.en))
+            } else if control.isPlugin, let dynamicTitle = store.pluginTitle(control.id) {
+                title.stringValue = dynamicTitle
+            } else {
+                title.stringValue = settings.text(control.zh, control.en)
+            }
             toggle.setAccessibilityValue(state.message)
             icon.contentTintColor = state.enabled
                 ? NSColor.systemBlue.blended(withFraction: 0.35, of: .labelColor)
@@ -242,7 +253,13 @@ final class ControlsViewController: NSViewController {
                 "quitApps": ("正常退出其他应用，保留当前应用、GhostCook 与 Finder。", "Quit other apps normally, keeping your current app, GhostCook and Finder."),
                 "ejectDisk": ("推出所有未受保护的外接磁盘与磁盘映像。", "Eject all unprotected external disks and disk images.")
             ]
-            if let (zh, en) = details[control.id] { alert.informativeText = settings.text(zh, en) }
+            if let (zh, en) = details[control.id] {
+                alert.informativeText = settings.text(zh, en)
+            } else if control.isPlugin {
+                let zh = control.confirmMessageZH ?? "确定要执行插件“\(control.zh)”吗？"
+                let en = control.confirmMessageEN ?? "Run plugin “\(control.en)”?"
+                alert.informativeText = settings.text(zh, en)
+            }
             alert.addButton(withTitle: settings.text("继续", "Continue")); alert.addButton(withTitle: settings.text("取消", "Cancel")); alert.alertStyle = .warning
             guard alert.runModal() == .alertFirstButtonReturn else { updateStates(); return }
         }
